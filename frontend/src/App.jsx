@@ -1,62 +1,65 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Lane, context, cluster, DEMO, N, HOLD } from './sim.js'
 
-const W = 16 * N                 // one sweep = 16 forcing periods
-const RATE = W / 12              // RK4 steps per second: a sweep takes 12 s
+const W = 16 * N                 // the first sweep fills the strip with 16 forcing periods
+const RATE = W / 8               // RK4 steps per second: the first sweep takes 8 s, then the strip scrolls
 const NOISE = 0.01
-const YR = 1.7, GAP = 16         // plotted position range, blank band ahead of the sweep (css px)
+const YR = 1.7, PAD = 14         // plotted position range, room right of the head (css px)
 // plain alpha for both inks, so brightness tracks how many lines are in each state
 const ORANGE = 'rgba(255,107,43,0.11)', CYAN = 'rgba(34,211,238,0.026)'
 const ROW3 = {
-  sac: { title: '3. AI ONLY (PYTORCH RL)', sub: 'Learns shortcuts, breaks under noise' },
+  sac: { title: '3. AI ONLY (PYTORCH RL)', sub: 'Gets close, can\'t hold on under noise' },
   hybrid: { title: '3. AI + MATH (HYBRID)', sub: 'AI steers, classical math locks it down' },
 }
 
-// One strip: a visible canvas composited each frame from a static layer, an incremental trace layer and the live head.
+// One strip: sweeps left to right for 16 periods, then scrolls left like an oscilloscope with the head pinned at the right.
 class Strip {
   constructor(canvas, lane, orbit) {
     this.c = canvas; this.lane = lane; this.orbit = orbit
     this.trace = document.createElement('canvas'); this.bg = document.createElement('canvas')
-    this.last = null
     this.resize()
   }
   resize() {
     const dpr = Math.min(2, window.devicePixelRatio || 1), r = this.c.getBoundingClientRect()
     this.dpr = dpr; this.w = Math.round(r.width * dpr); this.h = Math.round(r.height * dpr)
     for (const c of [this.c, this.trace, this.bg]) { c.width = this.w; c.height = this.h }
-    this.last = null
+    this.headX = this.w - PAD * dpr; this.pxs = this.headX / W; this.per = N * this.pxs
+    this.last = null; this.applied = this.need(this.lane.k)
     const g = this.bg.getContext('2d')
     g.fillStyle = '#0B0F17'; g.fillRect(0, 0, this.w, this.h)
-    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = dpr
-    for (let i = 1; i < 16; i++) { const x = Math.round(i * this.w / 16) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, this.h); g.stroke() }
-    g.strokeStyle = 'rgba(255,255,255,0.13)'; g.setLineDash([2 * dpr, 4 * dpr])
+    g.strokeStyle = 'rgba(255,255,255,0.13)'; g.lineWidth = dpr; g.setLineDash([2 * dpr, 4 * dpr])
     g.beginPath(); g.moveTo(0, this.y(0)); g.lineTo(this.w, this.y(0)); g.stroke()
-    // the target orbit is T-periodic and a sweep is 16 T, so its trace is fixed in place
-    this.target = new Path2D()
-    for (let px = 0; px <= this.w; px += dpr) {
-      const k = Math.floor(px / this.w * W) % N, y = this.y(this.orbit[k][0])
+    // grid (one line per period) and the T-periodic target, built one period wider than the strip so they can scroll
+    this.grid = new Path2D(); this.target = new Path2D()
+    for (let x = this.per; x < this.w + this.per; x += this.per) { this.grid.moveTo(Math.round(x) + 0.5, 0); this.grid.lineTo(Math.round(x) + 0.5, this.h) }
+    for (let px = 0; px <= this.w + this.per; px += dpr) {
+      const y = this.y(this.orbit[Math.floor(px / this.pxs) % N][0])
       px ? this.target.lineTo(px, y) : this.target.moveTo(px, y)
     }
   }
-  y(x) { return this.h / 2 - x / YR * (this.h / 2 - 6 * this.dpr) }
-  col(k) { return (k % W) / W * this.w }
-  clear() { this.trace.getContext('2d').clearRect(0, 0, this.w, this.h); this.last = null }
+  need(k) { return Math.max(0, Math.floor(k * this.pxs - this.headX)) }
+  y(x) { return this.h / 2 - Math.max(-YR, Math.min(YR, x)) / YR * (this.h / 2 - 6 * this.dpr) }
+  col(k) { return k * this.pxs - this.applied }
+  clear() { this.trace.getContext('2d').clearRect(0, 0, this.w, this.h); this.last = null; this.applied = 0 }
   // samples: one Float32Array of positions per new step; k0 = step index of the first sample
   draw(samples, k0) {
     const L = this.lane, m = L.m, g = this.trace.getContext('2d'), n = samples.length
     if (!n) return
-    const c1 = this.col(k0 + n - 1), gap = GAP * this.dpr
-    g.clearRect(c1, 0, gap, this.h)
-    if (c1 + gap > this.w) g.clearRect(0, 0, c1 + gap - this.w, this.h)
+    const s = this.need(k0 + n - 1) - this.applied
+    if (s > 0) {   // scroll the drawn history left by whole device pixels
+      g.globalCompositeOperation = 'copy'; g.drawImage(this.trace, -s, 0); g.globalCompositeOperation = 'source-over'
+      this.applied += s
+      if (this.last) for (const p of this.last) if (p) p[0] -= s
+    }
     const po = new Path2D(), cyanPaths = []
     this.last ||= []
     for (let j = 0; j < m; j++) {
       const p = L.streak[j] >= HOLD ? new Path2D() : po
       if (p !== po) cyanPaths.push(p)
       let prev = this.last[j]
-      for (let s = 0; s < n; s++) {
-        const cx = this.col(k0 + s), cy = this.y(Math.max(-YR, Math.min(YR, samples[s][j])))
-        if (prev && cx >= prev[0]) { p.moveTo(prev[0], prev[1]); p.lineTo(cx, cy) }
+      for (let i = 0; i < n; i++) {
+        const cx = this.col(k0 + i), cy = this.y(samples[i][j])
+        if (prev) { p.moveTo(prev[0], prev[1]); p.lineTo(cx, cy) }
         prev = [cx, cy]
       }
       this.last[j] = prev
@@ -69,14 +72,14 @@ class Strip {
   compose() {
     const g = this.c.getContext('2d'), L = this.lane, d = this.dpr, cx = this.col(L.k)
     g.drawImage(this.bg, 0, 0)
-    g.save(); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 1.2 * d; g.setLineDash([5 * d, 4 * d]); g.stroke(this.target); g.restore()
-    // current sweep at full strength, the previous sweep ahead of the head dimmed
-    const c0 = Math.min(this.w, Math.ceil(cx))
-    if (c0 > 0) g.drawImage(this.trace, 0, 0, c0, this.h, 0, 0, c0, this.h)
-    if (c0 < this.w) { g.globalAlpha = 0.45; g.drawImage(this.trace, c0, 0, this.w - c0, this.h, c0, 0, this.w - c0, this.h); g.globalAlpha = 1 }
+    g.save(); g.translate(-(this.applied % this.per), 0)
+    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = d; g.stroke(this.grid)
+    g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 1.2 * d; g.setLineDash([5 * d, 4 * d]); g.stroke(this.target)
+    g.restore()
+    g.drawImage(this.trace, 0, 0)
     for (let j = 0; j < L.m; j++) {
       g.fillStyle = L.streak[j] >= HOLD ? '#22D3EE' : '#FF6B2B'
-      g.beginPath(); g.arc(cx, this.y(Math.max(-YR, Math.min(YR, L.x[j]))), 2.5 * d, 0, 2 * Math.PI); g.fill()
+      g.beginPath(); g.arc(cx, this.y(L.x[j]), 2.5 * d, 0, 2 * Math.PI); g.fill()
     }
     g.strokeStyle = '#fff'; g.lineWidth = 1.6 * d
     g.beginPath(); g.arc(cx, this.y(this.orbit[L.k % N][0]), 7 * d, 0, 2 * Math.PI); g.stroke()
@@ -117,6 +120,11 @@ export default function App() {
   const [noise, setNoise] = useState(false)
   const [ai, setAi] = useState('hybrid')
   const [paused, setPaused] = useState(false)
+  const [start, setStart] = useState(null)   // null = the canonical cluster
+  const randomize = () => {
+    const S = preset.attractor_section_phase0, c = S[Math.floor(Math.random() * S.length)]
+    eng.current?.replay({ ...DEMO, center: c, seed: Math.floor(Math.random() * 1e9) }); setStart(c); setPaused(false)
+  }
   const cv = [useRef(), useRef(), useRef()], badge = [useRef(), useRef(), useRef()], fr = [useRef(), useRef(), useRef()]
   const eng = useRef(null)
 
@@ -129,8 +137,8 @@ export default function App() {
     const lanes = ['none', 'lqr', 'hybrid'].map(c => new Lane(ctx, c, x0, v0, 0, DEMO.noiseSeed))
     const strips = lanes.map((l, i) => new Strip(cv[i].current, l, ctx.orbit))
     const E = eng.current = { lanes, strips, acc: 0, paused: false, abs: [0, 0, 0], cnt: [0, 0, 0], frame: 0 }
-    E.replay = () => {
-      const [a, b] = cluster()
+    E.replay = (opts = DEMO) => {
+      const [a, b] = cluster(opts)
       lanes.forEach(l => l.reset(a, b, DEMO.noiseSeed)); strips.forEach(s => s.clear())
       E.abs = [0, 0, 0]; E.cnt = [0, 0, 0]; E.acc = 0
     }
@@ -192,7 +200,8 @@ export default function App() {
     </section>
 
     <div className="controls">
-      <button onClick={() => { eng.current?.replay(); setPaused(false) }}>↻ Replay</button>
+      <button onClick={() => { eng.current?.replay(); setStart(null); setPaused(false) }}>↻ Replay</button>
+      <button className="quiet" onClick={randomize}>Randomize start</button>
       <button className={noise ? 'on' : ''} onClick={() => setNoise(v => !v)}>Noise: {noise ? 'ON' : 'OFF'}</button>
       <div className="seg" role="group" aria-label="Row 3 controller">
         <span>Row 3</span>
@@ -201,11 +210,12 @@ export default function App() {
       </div>
     </div>
     <p className="hint">Try this: set Row 3 to <b>AI Only</b>, click <b>Noise: ON</b>, and watch the neural network lose its grip. Then switch to <b>AI + Math</b>.{paused && <span className="paused"> Paused. Press Space to resume.</span>}</p>
+    <p className="start">{start ? `Random start: 100 states around (${start[0].toFixed(2)}, ${start[1].toFixed(2)}) on the attractor.` : 'Default start. Randomize to drop the 100 states somewhere else on the attractor.'}</p>
 
     {bench && <article className="story">
       <h2>What you're watching</h2>
       <p>Picture a ball rolling in a landscape with two valleys while the whole landscape is shaken back and forth. That's a forced double-well oscillator, about the simplest physical system that is truly chaotic. Two starting points a hair apart drift apart exponentially, and within a few shakes the 100 futures above have scattered across both valleys.</p>
-      <p>Hidden inside that chaos is a repeating rhythm: the dashed white line. Left alone, the system never stays on it, because the rhythm is unstable. Any small miss grows about sixfold with every shake. Each controller gets to push the ball, but never harder than 6% of the force doing the shaking. A line turns cyan once it has stayed on the rhythm for two full shakes.</p>
+      <p>Hidden inside that chaos is a repeating rhythm: the dashed white line. Left alone, the system never stays on it, because the rhythm is unstable. Any small miss grows about sixfold with every shake. Each controller gets to push the ball, but never harder than 6% of the force doing the shaking. A line turns cyan once it has stayed within 0.05 of the rhythm for five full shakes, the same rule the benchmark below uses.</p>
 
       <h2>What we found</h2>
       <p>We started 1,000 states the controllers had never seen, spread across the chaos, and ran each one for 25 shakes. A state counts as captured if it stays within 0.05 of the rhythm for the last five.</p>
@@ -221,13 +231,14 @@ export default function App() {
       <ul>
         <li>This is a one-dimensional oscillator with perfect measurements. That makes it a clean test bench, where the unstable rhythm and its growth rate (a Floquet multiplier of {mu[0].toFixed(4)}) can be checked to nine digits. It is not a robot or a medical device.</li>
         <li>Heavy noise is still hard for everything. The best result at 0.02 is {pc(r[0.02].HYBRID.capture)}.</li>
-        <li>The demo above uses 100 starting states chosen so the race resembles the benchmark. Its two-shake lock rule is looser than the benchmark's five, so its percentages run higher. The table is the measurement.</li>
+        <li>The default start was picked so the race looks like the benchmark, which is why there's a Randomize button. Across 12 random drops on the attractor, after 24 shakes, the hybrid locked 70 to 95% of states with no noise against 35 to 55% for classical math. With noise it was 70 to 82% against 40 to 55%, while pure AI held 1 to 4%. The table is still the real measurement.</li>
         <li>Chaos, weak actuators and noise show up together in underactuated robots, low-fuel spacecraft trajectories, plasma control, and low-energy cardiac or neural pacing. This bench is a small, checkable version of that problem. It does not solve any of them.</li>
       </ul>
     </article>}
 
     <footer className="foot">
       <a href="https://github.com/devansh-gr/CHRONOS">Source on GitHub</a>
+      <a href="lab/">Open the GPU lab: 65,536 states, basins, Floquet directions</a>
       <span>Physics: RK4 with 256 steps per shake, identical to the Python engine.</span>
     </footer>
   </main>

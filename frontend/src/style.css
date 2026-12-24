@@ -55,7 +55,9 @@ a:hover { text-decoration: underline; }
 .seg span { color: var(--dim); padding: 0 8px 0 10px; font-size: 12.5px; }
 .seg button { padding: 6px 12px; border-radius: 6px; color: var(--dim); transition: background .15s, color .15s; }
 .seg button.on { background: rgba(34, 211, 238, 0.13); color: var(--cyan); }
-.hint { text-align: center; font-size: 13.5px; color: var(--dim); margin-top: 14px; }
+.hint { text-align: center; font-size: 13.5px; color: var(--dim); margin-top: 12px; }
+.controls > button.quiet { color: var(--dim); font-weight: 400; }
+.start { text-align: center; font-size: 12px; color: var(--dim); margin-top: 4px; opacity: 0.8; }
 .hint b { color: var(--body); font-weight: 600; }
 .paused { color: var(--amber); }
 

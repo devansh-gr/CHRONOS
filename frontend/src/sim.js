@@ -1,7 +1,7 @@
 // Duffing ensemble with the backend's exact control laws (RK4, h = T/256, SAC held for 8 steps).
 // Plain JS so the same file runs in the browser and in Node for parity checks.
 
-export const N = 256, REPEAT = 8, LOCK = 0.05, HOLD = 2 * N   // locked = |e| < 0.05 held for 2 T
+export const N = 256, REPEAT = 8, LOCK = 0.05, HOLD = 5 * N   // locked = |e| < 0.05 held for 5 T, the benchmark rule
 
 export function rng(seed) {
   let s = seed >>> 0

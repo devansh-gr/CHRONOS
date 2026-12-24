@@ -48,9 +48,9 @@ Capture means ‖x − x*(φ)‖ < 0.05 held for the whole final 5 T. Pyragas ga
 
 ## Frontend
 
-- It plays on load. One sweep covers 16 forcing periods in 12 seconds, then wraps, and the previous sweep stays visible but dimmed.
-- Replay restarts all three strips from the same cluster. Space pauses.
-- Noise switches σ between 0 and 0.01 live. Row 3 switches between pure SAC and the hybrid.
-- A line turns cyan once its state has stayed within 0.05 of the target orbit for 2 periods. That is a shorter hold than the benchmark's 5, so the strips read higher than the table. Noisy SAC shows the biggest gap: about 15 to 20% on the strip against 2.6% in the benchmark. The ranking is the same.
-- Both inks use plain alpha, so a strip gets brighter cyan as more lines lock.
-- The starting cluster (100 states, spread 0.03 around (−0.517, 0.466) on the attractor) was picked by searching 375 attractor points for one where the race lands near the 1,000-state benchmark. A random cluster can come out better or worse for any row.
+- It plays on load. The first sweep fills 16 forcing periods in 8 seconds, then the strips scroll left like an oscilloscope.
+- Noise (σ = 0 or 0.01) and the row 3 switch (pure SAC or hybrid) act live on the running strips. Replay restarts from the default cluster. Randomize start drops the 100 states around a random point on the attractor. Space pauses.
+- A line turns cyan once its state has stayed within 0.05 of the target orbit for 5 periods, the same rule as the benchmark. On the default start with noise on, pure SAC sits at 3 to 4% and the hybrid at 75 to 94% between 16 and 32 T.
+- The default cluster (spread 0.03 around (−0.517, 0.466)) was picked so the race looks like the benchmark. Across 12 random drops at 24 T, the hybrid held 70 to 95% with no noise against 35 to 55% for LQR. With noise it held 70 to 82% against 40 to 55%, and pure SAC 1 to 4%.
+- Left long enough, LQR keeps catching states, so the gap is widest in the first 25 periods. That is also the window the benchmark measures.
+- `/lab/` is the earlier GPU workbench: 65,536-state WebGL2 ensembles, strobe, basins, compare and Floquet directions. It uses the engine for non-default parameters and falls back to the static preset without it.
