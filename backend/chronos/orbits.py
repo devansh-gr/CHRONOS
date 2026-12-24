@@ -11,7 +11,7 @@ from scipy.integrate import solve_ivp
 
 from .kernels import rk4, stroboscopic
 
-N_SHOOT = 200  # same RK4 resolution as the simulations, so the orbits are orbits of the simulated system
+N_SHOOT = 256  # same RK4 resolution as the simulations, so the orbits are orbits of the simulated system
 
 
 def _map(s, p, n, prm):

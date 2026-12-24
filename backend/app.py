@@ -13,7 +13,7 @@ from chronos import kernels as K
 from chronos.orbits import find_orbits
 from chronos.control import CONTROLLERS, orbit_samples, periodic_lqr, run, summarize, wilson
 
-N = 200  # RK4 steps per forcing period, used by every analysis
+N = 256  # RK4 steps per forcing period, used by every analysis
 
 app = FastAPI(title="CHRONOS")
 LOCK = threading.Lock()
@@ -61,7 +61,7 @@ def _validate():
         ref = solve_ivp(f, (0, T), [x0, v0], method="DOP853", rtol=1e-13, atol=1e-14).y[:, -1]
         errs.append(np.linalg.norm(np.array(K.stroboscopic(x0, v0, 1, N, *prm)) - ref))
         errs2.append(np.linalg.norm(np.array(K.stroboscopic(x0, v0, 1, 2 * N, *prm)) - ref))
-    return {"method": "classical RK4, fixed step h = T/200",
+    return {"method": "classical RK4, fixed step h = T/256",
             "reference": "DOP853, rtol 1e-13",
             "one_period_error_max": float(max(errs)),
             "one_period_error_max_h_half": float(max(errs2)),
@@ -265,7 +265,7 @@ def experiment(q: ExpReq):
     prm, plant, orb, Kt, mcl, sweeps = _setup(q)
     T, p = q.system.T, orb["period"]
     need = max(1, N * q.periods // 6000)
-    stride = next(dv for dv in (1, 2, 4, 5, 8, 10, 20, 25, 40, 50) if dv >= need)  # divides N: section samples exist
+    stride = next(dv for dv in (1, 2, 4, 8, 16, 32, 64) if dv >= need)  # divides N: section samples exist
     common = dict(prm_plant=plant, orb=orb["samples"], p=p, n=N, x0=[q.x0], v0=[q.v0], periods=q.periods,
                   on_period=q.on_period, stride=stride, umax=q.umax, sigma=q.sigma, seed=q.seed, kp=q.kp, K=Kt)
     res = {}
