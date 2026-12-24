@@ -1,0 +1,28 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "CHRONOS engine",
+      "type": "shell",
+      "command": "backend/.venv/bin/uvicorn app:app --app-dir backend --host 127.0.0.1 --port 8765 --reload --reload-dir backend",
+      "isBackground": true,
+      "problemMatcher": { "pattern": { "regexp": "^x" }, "background": { "activesBegin": "Started reloader", "activesEnd": "Application startup complete" } },
+      "presentation": { "panel": "dedicated", "reveal": "silent" }
+    },
+    {
+      "label": "CHRONOS frontend",
+      "type": "shell",
+      "command": "npx vite --port 5173",
+      "options": { "cwd": "${workspaceFolder}/frontend" },
+      "isBackground": true,
+      "problemMatcher": { "pattern": { "regexp": "^x" }, "background": { "activesBegin": "VITE", "activesEnd": "Local:" } },
+      "presentation": { "panel": "dedicated", "reveal": "silent" }
+    },
+    {
+      "label": "CHRONOS dev",
+      "dependsOn": ["CHRONOS engine", "CHRONOS frontend"],
+      "group": { "kind": "build", "isDefault": true },
+      "runOptions": { "runOn": "folderOpen" }
+    }
+  ]
+}
