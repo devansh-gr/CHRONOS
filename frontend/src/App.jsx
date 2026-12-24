@@ -1,241 +1,234 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Grid, Line, OrbitControls } from '@react-three/drei'
-import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing'
-import * as THREE from 'three'
-import { Lane, context, cluster, DEMO, N, HOLD, LOCK } from './sim.js'
+import { Lane, context, cluster, DEMO, N, HOLD } from './sim.js'
 
-const RATE = 1.5 * N            // RK4 steps per second (1.5 forcing periods per second)
+const W = 16 * N                 // one sweep = 16 forcing periods
+const RATE = W / 12              // RK4 steps per second: a sweep takes 12 s
 const NOISE = 0.01
-const SX = 1.05, SY = 1.1, GAP = 4.7, XR = 1.8   // lane x scale, potential scale, lane spacing, drawn x range
-const H = 80, DZ = 0.07, LABEL_Y = 2.3                            // trail samples (one per frame) and depth per sample
-const AMBER = new THREE.Color('#FF6B2B'), CYAN = new THREE.Color('#22D3EE')
-
-const LANES = [
-  { title: 'NO CONTROL', sub: 'Chaos left alone' },
-  { title: 'CLASSICAL MATH', sub: 'Optimal local control (LQR)' },
-  { ai: { sac: { title: 'AI ONLY', sub: 'PyTorch neural net (RL)' }, hybrid: { title: 'AI + MATH', sub: 'AI steers, math locks' } } },
-]
-
-const V = (x, ph, g) => -0.5 * x * x + 0.25 * x ** 4 - g * Math.cos(ph) * x
-
-function Driver({ lanes, paused }) {
-  const acc = useRef(0)
-  useFrame((_, dt) => {
-    if (paused.current) return
-    acc.current = Math.min(acc.current + dt * RATE, 32)
-    while (acc.current >= 1) { for (const l of lanes) l.step(); acc.current -= 1 }
-  }, -1)
-  return null
+const YR = 1.7, GAP = 16         // plotted position range, blank band ahead of the sweep (css px)
+// plain alpha for both inks, so brightness tracks how many lines are in each state
+const ORANGE = 'rgba(255,107,43,0.11)', CYAN = 'rgba(34,211,238,0.026)'
+const ROW3 = {
+  sac: { title: '3. AI ONLY (PYTORCH RL)', sub: 'Learns shortcuts, breaks under noise' },
+  hybrid: { title: '3. AI + MATH (HYBRID)', sub: 'AI steers, classical math locks it down' },
 }
 
-function LaneView({ lane, ox, umax, g, ui }) {
-  const m = lane.m
-  const balls = useRef(), track = useRef(), ribbon = useRef(), ring = useRef(), trails = useRef()
-  const hist = useMemo(() => ({ p: new Float32Array(H * m * 2), c: new Float32Array(H * m), head: 0, k: -1 }), [m])
-  const NX = 160
-  const ribbonGeo = useMemo(() => {
-    const geo = new THREE.BufferGeometry(), pos = new Float32Array(NX * 2 * 3), idx = []
-    for (let i = 0; i < NX - 1; i++) { const a = 2 * i; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) }
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(idx)
-    return geo
-  }, [])
-  const trailGeo = useMemo(() => {
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m * (H - 1) * 6), 3))
-    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(m * (H - 1) * 6), 3))
-    return geo
-  }, [m])
-  const tmp = useMemo(() => ({ o: new THREE.Object3D(), c: new THREE.Color() }), [])
-  const frame = useRef(0)
-  const { camera, size } = useThree()
-  const anchor = useMemo(() => new THREE.Vector3(), [])
-
-  useFrame(() => {
-    const ph = 2 * Math.PI * (lane.k % N) / N
-    // track: the tilting double well
-    const pts = new Float32Array(NX * 3), rp = ribbonGeo.attributes.position.array
-    for (let i = 0; i < NX; i++) {
-      const x = -XR + 2 * XR * i / (NX - 1), y = SY * V(x, ph, g)
-      pts.set([ox + SX * x, y, 0], 3 * i)
-      rp.set([ox + SX * x, y, -0.32, ox + SX * x, y, 0.32], 6 * i)
+// One strip: a visible canvas composited each frame from a static layer, an incremental trace layer and the live head.
+class Strip {
+  constructor(canvas, lane, orbit) {
+    this.c = canvas; this.lane = lane; this.orbit = orbit
+    this.trace = document.createElement('canvas'); this.bg = document.createElement('canvas')
+    this.last = null
+    this.resize()
+  }
+  resize() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1), r = this.c.getBoundingClientRect()
+    this.dpr = dpr; this.w = Math.round(r.width * dpr); this.h = Math.round(r.height * dpr)
+    for (const c of [this.c, this.trace, this.bg]) { c.width = this.w; c.height = this.h }
+    this.last = null
+    const g = this.bg.getContext('2d')
+    g.fillStyle = '#0B0F17'; g.fillRect(0, 0, this.w, this.h)
+    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = dpr
+    for (let i = 1; i < 16; i++) { const x = Math.round(i * this.w / 16) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, this.h); g.stroke() }
+    g.strokeStyle = 'rgba(255,255,255,0.13)'; g.setLineDash([2 * dpr, 4 * dpr])
+    g.beginPath(); g.moveTo(0, this.y(0)); g.lineTo(this.w, this.y(0)); g.stroke()
+    // the target orbit is T-periodic and a sweep is 16 T, so its trace is fixed in place
+    this.target = new Path2D()
+    for (let px = 0; px <= this.w; px += dpr) {
+      const k = Math.floor(px / this.w * W) % N, y = this.y(this.orbit[k][0])
+      px ? this.target.lineTo(px, y) : this.target.moveTo(px, y)
     }
-    track.current.geometry.setPositions(pts)
-    ribbonGeo.attributes.position.needsUpdate = true
-
-    // states on the track
-    if (lane.k === 0 && hist.k !== 0) { hist.head = 0; hist.full = false }
-    const fresh = hist.k !== lane.k
-    hist.k = lane.k
-    if (fresh) hist.head = (hist.head + 1) % H
+  }
+  y(x) { return this.h / 2 - x / YR * (this.h / 2 - 6 * this.dpr) }
+  col(k) { return (k % W) / W * this.w }
+  clear() { this.trace.getContext('2d').clearRect(0, 0, this.w, this.h); this.last = null }
+  // samples: one Float32Array of positions per new step; k0 = step index of the first sample
+  draw(samples, k0) {
+    const L = this.lane, m = L.m, g = this.trace.getContext('2d'), n = samples.length
+    if (!n) return
+    const c1 = this.col(k0 + n - 1), gap = GAP * this.dpr
+    g.clearRect(c1, 0, gap, this.h)
+    if (c1 + gap > this.w) g.clearRect(0, 0, c1 + gap - this.w, this.h)
+    const po = new Path2D(), cyanPaths = []
+    this.last ||= []
     for (let j = 0; j < m; j++) {
-      const x = Math.max(-XR, Math.min(XR, lane.x[j])), y = SY * V(x, ph, g)
-      const locked = lane.streak[j] >= HOLD, near = lane.err[j] < LOCK
-      tmp.o.position.set(ox + SX * x, y + 0.055, 0); tmp.o.scale.setScalar(locked ? 1.7 : 1); tmp.o.updateMatrix()
-      balls.current.setMatrixAt(j, tmp.o.matrix)
-      const boost = 1.1 + 1.8 * Math.abs(lane.u[j]) / umax
-      tmp.c.copy(locked ? CYAN : near ? AMBER.clone().lerp(CYAN, 0.45) : AMBER).multiplyScalar(boost)
-      balls.current.setColorAt(j, tmp.c)
-      if (fresh) { const b = (hist.head * m + j); hist.p[2 * b] = ox + SX * x; hist.p[2 * b + 1] = y; hist.c[b] = locked ? 1 : 0 }
-    }
-    balls.current.instanceMatrix.needsUpdate = true
-    balls.current.instanceColor.needsUpdate = true
-
-    // timeline ribbons streaming back in -z
-    if (fresh) {
-      const tp = trailGeo.attributes.position.array, tc = trailGeo.attributes.color.array
-      const depth = Math.min(H - 1, lane.k)
-      let w = 0
-      for (let j = 0; j < m; j++) for (let a = 0; a < H - 1; a++) {
-        const b0 = ((hist.head - a + H) % H) * m + j, b1 = ((hist.head - a - 1 + H) % H) * m + j
-        const live = a < depth
-        const f = live ? 0.5 * (1 - a / (H - 1)) ** 1.6 : 0
-        const c = hist.c[b0] ? CYAN : AMBER
-        tp[w] = hist.p[2 * b0]; tp[w + 1] = hist.p[2 * b0 + 1]; tp[w + 2] = -a * DZ
-        tp[w + 3] = live ? hist.p[2 * b1] : hist.p[2 * b0]; tp[w + 4] = live ? hist.p[2 * b1 + 1] : hist.p[2 * b0 + 1]; tp[w + 5] = -(a + 1) * DZ
-        tc[w] = tc[w + 3] = c.r * f; tc[w + 1] = tc[w + 4] = c.g * f; tc[w + 2] = tc[w + 5] = c.b * f
-        w += 6
+      const p = L.streak[j] >= HOLD ? new Path2D() : po
+      if (p !== po) cyanPaths.push(p)
+      let prev = this.last[j]
+      for (let s = 0; s < n; s++) {
+        const cx = this.col(k0 + s), cy = this.y(Math.max(-YR, Math.min(YR, samples[s][j])))
+        if (prev && cx >= prev[0]) { p.moveTo(prev[0], prev[1]); p.lineTo(cx, cy) }
+        prev = [cx, cy]
       }
-      trailGeo.attributes.position.needsUpdate = true
-      trailGeo.attributes.color.needsUpdate = true
+      this.last[j] = prev
     }
-
-    // target ring on P1-C
-    const [xs] = lane.ctx.orbit[lane.k % N]
-    ring.current.position.set(ox + SX * xs, SY * V(xs, ph, g) + 0.055, 0)
-
-    // readout: project its anchor to the screen and update the number
-    const r = ui.current
-    if (r.box) {
-      anchor.set(ox, LABEL_Y, 0).project(camera)
-      r.box.style.transform = `translate(-50%, -100%) translate(${(anchor.x + 1) / 2 * size.width}px, ${(1 - anchor.y) / 2 * size.height}px)`
-      if (frame.current++ % 4 === 0) {
-        const p = Math.round(lane.locked * 100)
-        r.pct.textContent = `${p}%`
-        r.bar.style.width = `${p}%`
-      }
+    g.lineWidth = 1.1 * this.dpr; g.lineCap = 'round'
+    g.strokeStyle = ORANGE; g.stroke(po)
+    g.strokeStyle = CYAN; g.lineWidth = 1.6 * this.dpr
+    for (const p of cyanPaths) g.stroke(p)
+  }
+  compose() {
+    const g = this.c.getContext('2d'), L = this.lane, d = this.dpr, cx = this.col(L.k)
+    g.drawImage(this.bg, 0, 0)
+    g.save(); g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 1.2 * d; g.setLineDash([5 * d, 4 * d]); g.stroke(this.target); g.restore()
+    // current sweep at full strength, the previous sweep ahead of the head dimmed
+    const c0 = Math.min(this.w, Math.ceil(cx))
+    if (c0 > 0) g.drawImage(this.trace, 0, 0, c0, this.h, 0, 0, c0, this.h)
+    if (c0 < this.w) { g.globalAlpha = 0.45; g.drawImage(this.trace, c0, 0, this.w - c0, this.h, c0, 0, this.w - c0, this.h); g.globalAlpha = 1 }
+    for (let j = 0; j < L.m; j++) {
+      g.fillStyle = L.streak[j] >= HOLD ? '#22D3EE' : '#FF6B2B'
+      g.beginPath(); g.arc(cx, this.y(Math.max(-YR, Math.min(YR, L.x[j]))), 2.5 * d, 0, 2 * Math.PI); g.fill()
     }
-  })
-
-  return <group>
-    <mesh geometry={ribbonGeo}>
-      <meshBasicMaterial color="#20304a" transparent opacity={0.35} side={THREE.DoubleSide} depthWrite={false} />
-    </mesh>
-    <Line ref={track} points={[[0, 0, 0], [1, 0, 0]]} color="#9fb6d8" lineWidth={2.2} transparent opacity={0.9} />
-    <lineSegments geometry={trailGeo}>
-      <lineBasicMaterial vertexColors transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
-    </lineSegments>
-    <instancedMesh ref={balls} args={[null, null, m]}>
-      <sphereGeometry args={[0.05, 14, 10]} />
-      <meshBasicMaterial toneMapped={false} />
-    </instancedMesh>
-    <mesh ref={ring}>
-      <torusGeometry args={[0.13, 0.012, 8, 56]} />
-      <meshBasicMaterial color={[2.2, 2.2, 2.2]} toneMapped={false} />
-    </mesh>
-  </group>
+    g.strokeStyle = '#fff'; g.lineWidth = 1.6 * d
+    g.beginPath(); g.arc(cx, this.y(this.orbit[L.k % N][0]), 7 * d, 0, 2 * Math.PI); g.stroke()
+  }
 }
 
-function Research({ preset, open, onClose }) {
-  const b = preset.benchmark, o = preset.orbits.find(o => o.id === 'P1-C')
-  const rows = b.results.filter(r => r.u_max === 0.03)
-  const mu = o.mu.map(z => (Array.isArray(z) ? z[0] : z.re ?? z)).sort((a, c) => Math.abs(c) - Math.abs(a))
-  const cols = [['LQR', 'Classical math (LQR)'], ['SAC_CLEAN', 'AI only (SAC)'], ['SAC_ROBUST', 'AI trained on noise'], ['HYBRID', 'AI + math (hybrid)']]
-  const pc = v => `${(100 * v).toFixed(1)}%`
-  return <aside className={`research ${open ? 'open' : ''}`} aria-hidden={!open}>
-    <button className="close" onClick={onClose}>Close</button>
-    <h2>Research data</h2>
-    <p className="eq">ẍ + δẋ − x + x³ = γ cos(ωt) + u(t), &nbsp;|u| ≤ 0.03</p>
-    <p>δ = 0.3, γ = 0.5, ω = 1.2. The cap is 6% of the drive. Target: the unstable period-1 orbit P1-C, a flip saddle with Floquet multipliers μ₁ = {mu[0].toFixed(4)}, μ₂ = {mu[1].toFixed(4)}. Largest Lyapunov exponent of the free system: {preset.lyapunov['gamma_0.50'].mean.toFixed(4)} per unit time.</p>
-    <h3>Benchmark: 1,000 attractor states, 25 periods</h3>
-    <p className="note">Capture means staying within 0.05 of the orbit for the final 5 periods. Hybrid switching: e′P̂(φ)e ≤ 0.2² hands over to LQR (R = 0.1), and leaving 0.25 hands back to SAC.</p>
-    <table>
-      <thead><tr><th>Noise σ</th>{cols.map(([k, n]) => <th key={k}>{n}</th>)}</tr></thead>
-      <tbody>{rows.map(r => <tr key={r.sigma}><td>{r.sigma.toFixed(2)}</td>{cols.map(([k]) => {
-        const c = r.controllers[k], best = Math.max(...cols.map(([q]) => r.controllers[q].capture))
-        return <td key={k} className={c.capture === best ? 'best' : ''}>{pc(c.capture)}</td>
-      })}</tr>)}</tbody>
-    </table>
-    <h3>Control effort <span className="lc">(∫u² dt over 25 periods, σ = 0)</span></h3>
-    <table><tbody><tr>{cols.map(([k, n]) => <td key={k}><span className="k">{n}</span>{rows[0].controllers[k].mean_effort.toFixed(3)}</td>)}</tr></tbody></table>
-    <h3>This screen</h3>
-    <p className="note">150 states start in a cluster of spread {DEMO.spread} around ({DEMO.center.join(', ')}) on the chaotic attractor. The cluster was picked offline so this 150-state run lands close to the 1,000-state benchmark. A lane counts a state as locked once it has stayed within {LOCK} of the orbit for 2 periods, a shorter hold than the benchmark's 5 periods. The lanes therefore read higher than the table, most of all for a controller that wobbles near the orbit without staying on it: AI only with noise shows about 15 to 20% here against 2.6% in the benchmark. The ranking is the same. Noise ON means σ = {NOISE}. The physics is RK4 with h = T/256, the same integrator as the Python engine, and the policy is the exported PyTorch actor evaluated in JavaScript.</p>
-  </aside>
+function Row({ title, sub, cref, bref, fref, force }) {
+  return <div className="row">
+    <div className="row-head">
+      <div className="row-name"><span className="row-title">{title}</span><span className="row-sub">{sub}</span></div>
+      <div className="row-right">
+        {force && <span ref={fref} className="force">Avg force used: 0.0% (cap: 6.0%)</span>}
+        <div className="badge"><b ref={bref}>0%</b> LOCKED</div>
+      </div>
+    </div>
+    <canvas ref={cref} className="strip" aria-label={`${title}: positions of 100 trajectories over time`} />
+  </div>
+}
+
+function Table({ bench }) {
+  const rows = bench.results.filter(r => r.u_max === 0.03)
+  const cols = [['PYRAGAS', 'Delayed feedback'], ['LQR', 'Classical math'], ['SAC_CLEAN', 'Pure AI'], ['SAC_ROBUST', 'AI trained on noise'], ['HYBRID', 'AI + math']]
+  const name = { 0: 'No noise', 0.01: 'Noise 0.01', 0.02: 'Noise 0.02' }
+  return <div className="table-wrap"><table>
+    <thead><tr><th />{cols.map(([k, l]) => <th key={k}>{l}</th>)}</tr></thead>
+    <tbody>
+      {rows.map(r => {
+        const best = Math.max(...cols.map(([k]) => r.controllers[k].capture))
+        return <tr key={r.sigma}><td>{name[r.sigma]}</td>{cols.map(([k]) => <td key={k} className={r.controllers[k].capture === best ? 'best' : ''}>{(100 * r.controllers[k].capture).toFixed(1)}%</td>)}</tr>
+      })}
+      <tr className="effort"><td>Energy, no noise</td>{cols.map(([k]) => <td key={k} className={k === 'HYBRID' ? 'best' : ''}>{rows[0].controllers[k].mean_effort.toFixed(3)}</td>)}</tr>
+    </tbody>
+  </table></div>
 }
 
 export default function App() {
   const [preset, setPreset] = useState(null)
   const [noise, setNoise] = useState(false)
   const [ai, setAi] = useState('hybrid')
-  const [open, setOpen] = useState(false)
-  const paused = useRef(false)
-  const [, force] = useState(0)
-  const uis = [useRef({}), useRef({}), useRef({})]
+  const [paused, setPaused] = useState(false)
+  const cv = [useRef(), useRef(), useRef()], badge = [useRef(), useRef(), useRef()], fr = [useRef(), useRef(), useRef()]
+  const eng = useRef(null)
 
   useEffect(() => { fetch(`${import.meta.env.BASE_URL}preset_default.json`).then(r => r.json()).then(setPreset) }, [])
   const ctx = useMemo(() => preset && context(preset), [preset])
-  const lanes = useMemo(() => {
-    if (!ctx) return null
-    const [x0, v0] = cluster()
-    return ['none', 'lqr', 'hybrid'].map(c => new Lane(ctx, c, x0, v0, 0, DEMO.noiseSeed))
-  }, [ctx])
 
-  const replay = () => { const [x0, v0] = cluster(); lanes.forEach(l => l.reset(x0, v0, DEMO.noiseSeed)); paused.current = false; force(n => n + 1) }
-  useEffect(() => { if (lanes) lanes.forEach(l => { l.sigma = noise ? NOISE : 0 }) }, [noise, lanes])
-  useEffect(() => { if (lanes) lanes[2].ctrl = ai }, [ai, lanes])
   useEffect(() => {
-    const k = e => {
-      if (e.code === 'Space') { e.preventDefault(); paused.current = !paused.current; force(n => n + 1) }
-      if (e.key === 'Escape') setOpen(false)
+    if (!ctx) return
+    const [x0, v0] = cluster()
+    const lanes = ['none', 'lqr', 'hybrid'].map(c => new Lane(ctx, c, x0, v0, 0, DEMO.noiseSeed))
+    const strips = lanes.map((l, i) => new Strip(cv[i].current, l, ctx.orbit))
+    const E = eng.current = { lanes, strips, acc: 0, paused: false, abs: [0, 0, 0], cnt: [0, 0, 0], frame: 0 }
+    E.replay = () => {
+      const [a, b] = cluster()
+      lanes.forEach(l => l.reset(a, b, DEMO.noiseSeed)); strips.forEach(s => s.clear())
+      E.abs = [0, 0, 0]; E.cnt = [0, 0, 0]; E.acc = 0
     }
+    let raf, t0 = performance.now()
+    const loop = now => {
+      const dt = Math.min(0.05, (now - t0) / 1000); t0 = now
+      if (!E.paused) {
+        E.acc += dt * RATE
+        const n = Math.floor(E.acc); E.acc -= n
+        lanes.forEach((l, i) => {
+          const k0 = l.k, samples = []
+          for (let s = 0; s < n; s++) {
+            l.step(); samples.push(Float32Array.from(l.x))
+            let a = 0; for (let j = 0; j < l.m; j++) a += Math.abs(l.u[j])
+            E.abs[i] += a / l.m; E.cnt[i]++
+          }
+          strips[i].draw(samples, k0 + 1)
+        })
+      }
+      strips.forEach(s => s.compose())
+      if (E.frame++ % 6 === 0) lanes.forEach((l, i) => {
+        badge[i].current.textContent = `${Math.round(100 * l.locked)}%`
+        if (fr[i].current) fr[i].current.textContent = `Avg force used: ${(100 * E.abs[i] / Math.max(1, E.cnt[i]) / ctx.prm.g).toFixed(1)}% (cap: ${(100 * ctx.umax / ctx.prm.g).toFixed(1)}%)`
+      })
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    const ro = new ResizeObserver(() => strips.forEach(s => s.resize()))
+    strips.forEach(s => ro.observe(s.c))
+    return () => { cancelAnimationFrame(raf); ro.disconnect() }
+  }, [ctx]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { eng.current?.lanes.forEach(l => { l.sigma = noise ? NOISE : 0 }) }, [noise, ctx])
+  useEffect(() => { const E = eng.current; if (E) { E.lanes[2].ctrl = ai; E.abs[2] = 0; E.cnt[2] = 0 } }, [ai, ctx])
+  useEffect(() => { if (eng.current) eng.current.paused = paused }, [paused, ctx])
+  useEffect(() => {
+    const k = e => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); setPaused(p => !p) } }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [])
 
-  return <div className="app">
-    <header>
-      <div className="brand">CHRONOS</div>
-      <div className="tag">150 identical futures · 6% max steering force · Chaos vs. Math vs. AI</div>
-      <button className="quiet" onClick={() => setOpen(o => !o)}>Research Data</button>
+  const bench = preset?.benchmark
+  const r = bench && Object.fromEntries(bench.results.filter(x => x.u_max === 0.03).map(x => [x.sigma, x.controllers]))
+  const pc = v => `${(100 * v).toFixed(1)}%`
+  const mu = preset && preset.orbits.find(o => o.id === 'P1-C').mu
+
+  return <main className="page">
+    <header className="hero">
+      <div className="eyebrow">CHRONOS · OPEN-SOURCE CONTROL BENCHMARK</div>
+      <h1>Can AI tame chaos using only 6% of the force shaking it?</h1>
+      <p className="lede">We launch 100 nearly identical futures into a chaotic system and compare classical math, pure AI, and a hybrid of the two. It all runs live in your browser on the real trained PyTorch weights.</p>
     </header>
-    {lanes && <Canvas dpr={[1, 2]} camera={{ position: [0.9, 2.7, 10.6], fov: 44 }} gl={{ antialias: true }}>
-      <color attach="background" args={['#070A10']} />
-      <fog attach="fog" args={['#070A10', 14, 30]} />
-      <Driver lanes={lanes} paused={paused} />
-      {lanes.map((l, i) => <LaneView key={i} lane={l} ox={(i - 1) * GAP} umax={ctx.umax} g={ctx.prm.g} ui={uis[i]} />)}
-      <Grid position={[0, -1.15, -3]} args={[60, 60]} cellSize={0.5} cellThickness={0.6} cellColor="#111827"
-        sectionSize={2.5} sectionThickness={1} sectionColor="#1c2638" fadeDistance={30} fadeStrength={1.4} infiniteGrid />
-      <OrbitControls target={[0, 0.7, -1.6]} enableDamping dampingFactor={0.06} enablePan={false}
-        minDistance={7} maxDistance={20} minPolarAngle={0.6} maxPolarAngle={1.5} minAzimuthAngle={-0.9} maxAzimuthAngle={0.9} />
-      <EffectComposer multisampling={4}>
-        <Bloom mipmapBlur intensity={0.85} luminanceThreshold={0.55} luminanceSmoothing={0.2} />
-        <Vignette offset={0.3} darkness={0.55} />
-      </EffectComposer>
-    </Canvas>}
-    {lanes && LANES.map((L, i) => { const label = L.ai ? L.ai[ai] : L, u = uis[i].current
-      return <div key={i} className="readout" ref={e => { u.box = e }}>
-        <div className="title">{label.title}</div>
-        <div className="sub">{label.sub}</div>
-        <div className="pct" ref={e => { u.pct = e }}>0%</div>
-        <div className="unit">LOCKED ON TARGET</div>
-        <div className="bar"><i ref={e => { u.bar = e }} /></div>
+
+    <section className="demo">
+      <div className="legend"><span><i className="dash" />Target rhythm</span><span><i className="sw o" />Not locked</span><span><i className="sw c" />Locked on target</span><span className="axis">Up and down: position · Left to right: time</span></div>
+      <Row title="1. NO CONTROL" sub="Chaos left alone" cref={cv[0]} bref={badge[0]} fref={fr[0]} />
+      <Row title="2. CLASSICAL MATH (LQR)" sub="Optimal textbook control" cref={cv[1]} bref={badge[1]} fref={fr[1]} force />
+      <Row title={ROW3[ai].title} sub={ROW3[ai].sub} cref={cv[2]} bref={badge[2]} fref={fr[2]} force />
+    </section>
+
+    <div className="controls">
+      <button onClick={() => { eng.current?.replay(); setPaused(false) }}>↻ Replay</button>
+      <button className={noise ? 'on' : ''} onClick={() => setNoise(v => !v)}>Noise: {noise ? 'ON' : 'OFF'}</button>
+      <div className="seg" role="group" aria-label="Row 3 controller">
+        <span>Row 3</span>
+        <button className={ai === 'sac' ? 'on' : ''} onClick={() => setAi('sac')}>AI Only</button>
+        <button className={ai === 'hybrid' ? 'on' : ''} onClick={() => setAi('hybrid')}>AI + Math (Hybrid)</button>
       </div>
-    })}
-    <nav className="pill">
-      <button onClick={replay}>REPLAY</button>
-      <span className="sep" />
-      <span className="lbl">NOISE</span>
-      <div className="seg">
-        <button className={!noise ? 'on' : ''} onClick={() => setNoise(false)}>OFF</button>
-        <button className={noise ? 'on' : ''} onClick={() => setNoise(true)}>ON</button>
-      </div>
-      <span className="sep" />
-      <div className="seg">
-        <button className={ai === 'sac' ? 'on' : ''} onClick={() => setAi('sac')}>AI ONLY</button>
-        <button className={ai === 'hybrid' ? 'on' : ''} onClick={() => setAi('hybrid')}>AI + MATH</button>
-      </div>
-    </nav>
-    {paused.current && <div className="paused">PAUSED · SPACE TO RESUME</div>}
-    {preset && <Research preset={preset} open={open} onClose={() => setOpen(false)} />}
-  </div>
+    </div>
+    <p className="hint">Try this: set Row 3 to <b>AI Only</b>, click <b>Noise: ON</b>, and watch the neural network lose its grip. Then switch to <b>AI + Math</b>.{paused && <span className="paused"> Paused. Press Space to resume.</span>}</p>
+
+    {bench && <article className="story">
+      <h2>What you're watching</h2>
+      <p>Picture a ball rolling in a landscape with two valleys while the whole landscape is shaken back and forth. That's a forced double-well oscillator, about the simplest physical system that is truly chaotic. Two starting points a hair apart drift apart exponentially, and within a few shakes the 100 futures above have scattered across both valleys.</p>
+      <p>Hidden inside that chaos is a repeating rhythm: the dashed white line. Left alone, the system never stays on it, because the rhythm is unstable. Any small miss grows about sixfold with every shake. Each controller gets to push the ball, but never harder than 6% of the force doing the shaking. A line turns cyan once it has stayed on the rhythm for two full shakes.</p>
+
+      <h2>What we found</h2>
+      <p>We started 1,000 states the controllers had never seen, spread across the chaos, and ran each one for 25 shakes. A state counts as captured if it stays within 0.05 of the rhythm for the last five.</p>
+      <Table bench={bench} />
+      <p className="caption">Share of the 1,000 states captured. Energy is the force squared, summed over time. Noise is a random kick to the velocity at every step, of size 0.01 or 0.02.</p>
+      <p>With nothing disturbing it, the trained network is very good. It captures {pc(r[0].SAC_CLEAN.capture)}, against {pc(r[0].LQR.capture)} for classical control, and it gets there faster. Add a little noise and it falls to {pc(r[0.01].SAC_CLEAN.capture)}. Retraining it on noisy data brings it back up to {pc(r[0.01].SAC_ROBUST.capture)}, but the retrained network loses much of what it was good at and scores {pc(r[0].SAC_ROBUST.capture)} with no noise.</p>
+
+      <h2>Why the hybrid wins</h2>
+      <p>The two methods are good at opposite things. Classical control (a periodic linear-quadratic regulator) is provably optimal close to the rhythm, where the physics is nearly linear, but it can't see far. The neural network (soft actor-critic, trained in PyTorch) has learned to ride the chaos in from far away with tiny nudges. What it can't do is hold a tight grip on an unstable rhythm while noise keeps knocking the ball off.</p>
+      <p>So the hybrid splits the job. The network steers until the state enters a small catch zone around the rhythm. That zone is an ellipse from the same Riccati equation that produces the classical controller, and inside it the classical controller takes over. Nothing was retrained. The hybrid captures {pc(r[0].HYBRID.capture)}, {pc(r[0.01].HYBRID.capture)} and {pc(r[0.02].HYBRID.capture)} at the three noise levels, which beats both parents every time. It also uses about a third of the energy: {r[0].HYBRID.mean_effort.toFixed(3)}, against {r[0].SAC_CLEAN.mean_effort.toFixed(3)} for pure AI and {r[0].LQR.mean_effort.toFixed(3)} for classical math.</p>
+
+      <h2>What this does and doesn't show</h2>
+      <ul>
+        <li>This is a one-dimensional oscillator with perfect measurements. That makes it a clean test bench, where the unstable rhythm and its growth rate (a Floquet multiplier of {mu[0].toFixed(4)}) can be checked to nine digits. It is not a robot or a medical device.</li>
+        <li>Heavy noise is still hard for everything. The best result at 0.02 is {pc(r[0.02].HYBRID.capture)}.</li>
+        <li>The demo above uses 100 starting states chosen so the race resembles the benchmark. Its two-shake lock rule is looser than the benchmark's five, so its percentages run higher. The table is the measurement.</li>
+        <li>Chaos, weak actuators and noise show up together in underactuated robots, low-fuel spacecraft trajectories, plasma control, and low-energy cardiac or neural pacing. This bench is a small, checkable version of that problem. It does not solve any of them.</li>
+      </ul>
+    </article>}
+
+    <footer className="foot">
+      <a href="https://github.com/devansh-gr/CHRONOS">Source on GitHub</a>
+      <span>Physics: RK4 with 256 steps per shake, identical to the Python engine.</span>
+    </footer>
+  </main>
 }

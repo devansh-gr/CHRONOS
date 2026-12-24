@@ -4,7 +4,7 @@ Chaos control in the forced double-well Duffing oscillator: classical control, r
 
     x'' + δx' + αx + βx³ = γ cos(ωt) + u(t),   |u| ≤ u_max,   δ = 0.3, α = −1, β = 1, γ = 0.5, ω = 1.2
 
-The frontend is a 3D side-by-side race. 150 nearly identical starting states run in three lanes at once: no control, periodic LQR, and either the SAC policy alone or the SAC-to-LQR hybrid. Each lane draws the double-well potential tilting with the drive, the states rolling on it, and a trail of where each state has been. The physics in `frontend/src/sim.js` is the same RK4 scheme as the Python engine (h = T/256), with the exported LQR gains, Riccati tables and PyTorch actor weights evaluated in JavaScript. Run over 1,000 attractor states, it reproduces the Python benchmark within its confidence intervals.
+The frontend is a single page. Three stacked strips plot position against time for 100 nearly identical starting states, sweeping left to right like a heart monitor: no control, periodic LQR, and either the SAC policy alone or the SAC-to-LQR hybrid. Below the strips sits a plain-language write-up with the benchmark table. The physics in `frontend/src/sim.js` is the same RK4 scheme as the Python engine (h = T/256), with the exported LQR gains, Riccati tables and PyTorch actor weights evaluated in JavaScript. Run over 1,000 attractor states, it reproduces the Python benchmark within its confidence intervals.
 
 ## Run
 
@@ -48,9 +48,9 @@ Capture means ‖x − x*(φ)‖ < 0.05 held for the whole final 5 T. Pyragas ga
 
 ## Frontend
 
-- It plays on load. REPLAY restarts all three lanes from the same cluster, and Space pauses.
-- NOISE switches σ between 0 and 0.01 live.
-- AI ONLY / AI + MATH switches the third lane between pure SAC and the hybrid.
-- Research Data opens the equation, Floquet multipliers, the benchmark table and the control effort.
-- A state counts as locked (cyan) once it has stayed within 0.05 of the target orbit for 2 periods. That is a shorter hold than the benchmark's 5, so the lanes read higher than the table. Noisy SAC shows the biggest gap: about 15 to 20% in the lane against 2.6% in the benchmark. The ranking matches.
-- The starting cluster (spread 0.03 around (0.909, 0.419) on the attractor) was picked by searching 250 attractor points for one where the 150-state race lands near the 1,000-state benchmark. A random cluster can come out better or worse for any lane.
+- It plays on load. One sweep covers 16 forcing periods in 12 seconds, then wraps, and the previous sweep stays visible but dimmed.
+- Replay restarts all three strips from the same cluster. Space pauses.
+- Noise switches σ between 0 and 0.01 live. Row 3 switches between pure SAC and the hybrid.
+- A line turns cyan once its state has stayed within 0.05 of the target orbit for 2 periods. That is a shorter hold than the benchmark's 5, so the strips read higher than the table. Noisy SAC shows the biggest gap: about 15 to 20% on the strip against 2.6% in the benchmark. The ranking is the same.
+- Both inks use plain alpha, so a strip gets brighter cyan as more lines lock.
+- The starting cluster (100 states, spread 0.03 around (−0.517, 0.466) on the attractor) was picked by searching 375 attractor points for one where the race lands near the 1,000-state benchmark. A random cluster can come out better or worse for any row.

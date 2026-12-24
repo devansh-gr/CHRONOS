@@ -94,9 +94,9 @@ export function context(preset, umax = 0.03) {
   }
 }
 
-// Demo start: 150 states in a Gaussian cluster (spread 0.03) around an attractor point, picked offline so the
-// 150-state race lands near the 1,000-state benchmark (scratch search over 250 section points).
-export const DEMO = { center: [0.909, 0.419], spread: 0.03, count: 150, seed: 5, noiseSeed: 11 }
+// Demo start: 100 states in a Gaussian cluster (spread 0.03) around an attractor point, picked offline so the
+// 100-state race lands near the 1,000-state benchmark (search over 375 attractor section points).
+export const DEMO = { center: [-0.517, 0.466], spread: 0.03, count: 100, seed: 5, noiseSeed: 11 }
 export function cluster({ center, spread, count, seed } = DEMO) {
   const r = rng(seed), x0 = [], v0 = []
   for (let j = 0; j < count; j++) { x0.push(center[0] + spread * r.n()); v0.push(center[1] + spread * r.n()) }
