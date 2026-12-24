@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CHRONOS math and ML</title>
+<meta name="claude:search" content="A study page for the CHRONOS chaos-control project, with every equation rendered in LaTeX. It covers the forced Duffing oscillator, how the Loki timeline ideas map onto periodic orbits, Lyapunov divergence and Poincare sections, and where machine learning enters through Soft Actor-Critic. A live Poincare section of the chaotic attractor is drawn at the top.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#e8ecf0);--slate:light-dark(#4a5560,#9aa6b2);--line:light-dark(#e3e6ea,#26303a);--y:#ffd84a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1000px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 12px}
+h2{font-size:28px;line-height:1.15;margin:0 0 14px}
+h3{font-size:19px;margin:26px 0 6px}
+p,li{max-width:70ch}
+.lead{color:var(--slate);font-size:18px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:32px;align-items:center}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}}
+canvas{width:100%;aspect-ratio:1.4;display:block;border-radius:10px;background:light-dark(#f4f5f7,#0b0f13)}
+.cap{font-size:14px;color:var(--slate);margin-top:8px}
+.key{background:var(--y);color:#101418;padding:18px 20px;border-radius:8px;margin:18px 0}
+.key p{margin:0}
+.eq{overflow-x:auto;padding:4px 0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:700}
+nav{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:15px}
+nav a{color:var(--ink)}
+section+section{border-top:1px solid var(--line)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:700}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band"><div class="wrap hero">
+<div>
+<h1>Chaos is the problem, control is the job, RL is one candidate</h1>
+<p class="lead">This page covers the CHRONOS math: the forced Duffing oscillator, the Loki mapping written as equations, and the machine learning part, which is Soft Actor-Critic learning a control policy.</p>
+<nav>
+<a href="#system">1. System</a><a href="#loki">2. Loki as math</a><a href="#ml">3. Where ML is</a><a href="#sac">4. SAC equations</a><a href="#next">5. Next</a>
+</nav>
+</div>
+<div>
+<canvas id="pc"></canvas>
+<p class="cap">A Poincare section, computed live in your browser by RK4 integration. The state is sampled once per forcing period, so each dot is one tick of the "Loom". Parameters: δ = 0.3, α = −1, β = 1, γ = 0.5, ω = 1.2, a classic chaotic setting that has to be verified in Milestone 01. The spread-out fractal shape means chaos. A stable periodic orbit would appear as one dot.</p>
+</div>
+</div></section>
+
+<section class="band" id="system"><div class="wrap">
+<h2>1. The system: a nonlinear spring, a periodic push and a control input</h2>
+<p>This is the dimensionless forced Duffing oscillator with a control input \(u(t)\):</p>
+<div class="eq">$$\ddot{x}+\delta\dot{x}+\alpha x+\beta x^{3}=\gamma\cos(\omega t)+u(t)$$</div>
+<p>Setting \(x_1=x\) and \(x_2=\dot{x}\) gives the first-order state-space form:</p>
+<div class="eq">$$\begin{aligned}\dot{x}_1&=x_2\\ \dot{x}_2&=-\delta x_2-\alpha x_1-\beta x_1^{3}+\gamma\cos(\omega t)+u(t)\end{aligned}$$</div>
+<p>The right-hand side depends explicitly on \(t\) through \(\cos(\omega t)\), so the system is <b>nonautonomous</b>. To make it autonomous, add the forcing phase \(\theta=\omega t\) as a third state:</p>
+<div class="eq">$$\dot{\theta}=\omega,\qquad \theta\in[0,2\pi)$$</div>
+<p>The state space is now a 3D cylinder \(\mathbb{R}^2\times S^1\). The forcing period is</p>
+<div class="eq">$$T=\frac{2\pi}{\omega}$$</div>
+<p>\(T\) is the tick that every later tool uses. Pyragas delays by \(T\), the Poincare map samples every \(T\), and the target orbit repeats every \(T\).</p>
+</div></section>
+
+<section class="band" id="loki"><div class="wrap">
+<h2>2. The Loki ideas, written as equations</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Loki</th><th>Math</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Sacred Timeline</td><td>\(\mathbf{x}^*(t+T)=\mathbf{x}^*(t)\)</td><td>The unstable periodic orbit (UPO): a real solution that repeats every period. Nearby states move away from it.</td></tr>
+<tr><td>Branching variants</td><td>\(\|\delta\mathbf{x}(t)\|\approx\|\delta\mathbf{x}(0)\|\,e^{\lambda_{\max}t}\)</td><td>A tiny difference in the starting state grows exponentially when \(\lambda_{\max}>0\). Each branch is a separate simulation run.</td></tr>
+<tr><td>Nexus event</td><td>\(e(t)=\|\mathbf{x}(t)-\mathbf{x}^*(t)\|_2>\varepsilon\)</td><td>The tracking error leaves the tolerance band.</td></tr>
+<tr><td>Temporal Loom</td><td>\(\mathbf{x}_{n+1}=P(\mathbf{x}_n),\ \ \mathbf{x}_n=\mathbf{x}(t_0+nT)\)</td><td>The Poincare map: sample once per period to turn the flow into a discrete map.</td></tr>
+<tr><td>Timeline on the Loom</td><td>\(P(\mathbf{x}^*)=\mathbf{x}^*\)</td><td>A period-1 orbit is a fixed point of \(P\).</td></tr>
+<tr><td>Why it frays</td><td>\(\mathbf{x}_{n}-\mathbf{x}^* \approx DP(\mathbf{x}^*)^n(\mathbf{x}_0-\mathbf{x}^*),\ \ |\mu_i|>1\)</td><td>The eigenvalues \(\mu_i\) of \(DP\) are the Floquet multipliers. If any has \(|\mu_i|>1\), errors grow every period and the orbit is unstable.</td></tr>
+<tr><td>TVA pruning</td><td>\(u(t)\ne 0\)</td><td>The controller pushes the state back toward \(\mathbf{x}^*\).</td></tr>
+<tr><td>Loki holding it together</td><td>\(u(t)=K\,[x_2(t-T)-x_2(t)]\)</td><td>Pyragas control compares "now" with "one period ago". On the orbit the bracket is zero, so \(u\to 0\).</td></tr>
+</tbody></table></div>
+<p>The largest Lyapunov exponent behind the "branching" row is defined as</p>
+<div class="eq">$$\lambda_{\max}=\lim_{t\to\infty}\frac{1}{t}\ln\frac{\|\delta\mathbf{x}(t)\|}{\|\delta\mathbf{x}(0)\|}$$</div>
+<p>Where the analogy breaks: the system is deterministic, with one trajectory per initial condition. Branches exist only because you choose to simulate many nearby starts.</p>
+</div></section>
+
+<section class="band" id="ml"><div class="wrap">
+<h2>3. Where the ML is: Controller 4 and the research question</h2>
+<div class="key"><p><b>Yes, this is an ML project.</b> Three of the four controllers are derived from equations. The fourth, Soft Actor-Critic (SAC), is a neural-network policy trained by reinforcement learning, with no access to the equations. The research question is whether the learned policy beats the derived ones, and under what conditions.</p></div>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Controller</th><th>Where \(u\) comes from</th><th>Needs the model?</th></tr></thead>
+<tbody>
+<tr><td>Pyragas</td><td>\(u=K[x_2(t-T)-x_2(t)]\), with one tuned gain</td><td>Only \(T\)</td></tr>
+<tr><td>Periodic LQR</td><td>\(u=-K(t)\,\mathbf{e}\), from a periodic Riccati equation</td><td>Yes, linearized</td></tr>
+<tr><td>Nonlinear MPC</td><td>Solves an optimization over the model at every step</td><td>Yes, full model</td></tr>
+<tr><td><b>SAC (ML)</b></td><td>\(u_t\sim\pi_\theta(\cdot\mid s_t)\), a neural net trained on rollouts</td><td>No, only samples</td></tr>
+</tbody></table></div>
+<p>The ML result is the comparison itself. If the plant parameters differ from what the classical controllers assume (\(\theta_{\text{controller}}\ne\theta_{\text{plant}}\)), LQR and MPC are working from a wrong model. SAC learned from samples and may or may not cope better. That is hypothesis H3, and testing it is the paper.</p>
+</div></section>
+
+<section class="band" id="sac"><div class="wrap">
+<h2>4. SAC as equations: an MDP, two critics and an entropy bonus</h2>
+<h3>The environment as a Markov decision process</h3>
+<p>Observation: the state plus the forcing phase, encoded as sine and cosine so it is continuous at \(2\pi\):</p>
+<div class="eq">$$s_t=\big[\,x_1,\ x_2,\ \cos\theta,\ \sin\theta\,\big],\qquad u_t\in[-u_{\max},u_{\max}]$$</div>
+<p>Transition: integrate the Duffing ODE over one control step \(\Delta t\) with \(u_t\) held constant. Reward: penalize the error and the control effort:</p>
+<div class="eq">$$r_t=-\big(q_x e_x^2+q_v e_v^2+r_u u_t^2\big),\qquad e_x=x_1-x_1^*(t),\ \ e_v=x_2-x_2^*(t)$$</div>
+<h3>The objective: reward plus entropy</h3>
+<div class="eq">$$J(\pi)=\mathbb{E}_{\pi}\Big[\sum_{t}\gamma_d^{\,t}\big(r_t+\alpha\,\mathcal{H}(\pi(\cdot\mid s_t))\big)\Big]$$</div>
+<p>\(\gamma_d\) is the RL discount factor. It is a different quantity from the forcing amplitude \(\gamma\). The entropy \(\mathcal{H}\) keeps the policy exploring, and the temperature \(\alpha\) sets the weight on it.</p>
+<h3>Three networks</h3>
+<p>Actor: a Gaussian squashed by \(\tanh\) so actions stay inside the bounds.</p>
+<div class="eq">$$u=u_{\max}\tanh\!\big(\mu_\theta(s)+\sigma_\theta(s)\,\xi\big),\qquad \xi\sim\mathcal{N}(0,1)$$</div>
+<p>Two critics \(Q_{\phi_1},Q_{\phi_2}\) with slow-moving target copies \(\bar\phi_i\). Each is regressed to the soft Bellman target, using the minimum of the two to reduce overestimation:</p>
+<div class="eq">$$y=r+\gamma_d\Big(\min_{i=1,2}Q_{\bar\phi_i}(s',\tilde u')-\alpha\log\pi_\theta(\tilde u'\mid s')\Big),\qquad \tilde u'\sim\pi_\theta(\cdot\mid s')$$</div>
+<div class="eq">$$\mathcal{L}_Q(\phi_i)=\mathbb{E}_{(s,u,r,s')\sim\mathcal{D}}\big[(Q_{\phi_i}(s,u)-y)^2\big]$$</div>
+<p>Actor loss: choose actions that the critics rate highly while keeping entropy:</p>
+<div class="eq">$$\mathcal{L}_\pi(\theta)=\mathbb{E}_{s\sim\mathcal{D}}\Big[\alpha\log\pi_\theta(\tilde u\mid s)-\min_i Q_{\phi_i}(s,\tilde u)\Big]$$</div>
+<p>\(\mathcal{D}\) is the replay buffer of past transitions. SAC reuses old samples, which is why the proposal picks it over PPO.</p>
+</div></section>
+
+<section class="band" id="next"><div class="wrap">
+<h2>5. Order of work: equations first, RL last</h2>
+<p>SAC needs a target \(\mathbf{x}^*(t)\) for its reward, and that target comes from Milestone 01: confirm chaos, find the UPO and check \(|\mu_i|>1\). Training RL before the orbit exists means training on an undefined reward.</p>
+<div class="key"><p><b>Your next step:</b> derive the Jacobian of the state-space system, \(A(t)=\partial\mathbf{f}/\partial\mathbf{x}\), by hand. It is a 2×2 matrix containing \(x_1^2\). The same matrix feeds the Floquet multipliers, periodic LQR and the Lyapunov exponent.</p></div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+{
+  renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]});
+
+  const d=0.3,a=-1,b=1,g=0.5,w=1.2,T=2*Math.PI/w,N=120,h=T/N;
+  const f=(t,x,v)=>[v,-d*v-a*x-b*x*x*x+g*Math.cos(w*t)];
+  const pts=[];
+  let x=0.1,v=0,t=0;
+  for(let n=0;n<2600;n++){
+    for(let k=0;k<N;k++){
+      const k1=f(t,x,v),k2=f(t+h/2,x+h/2*k1[0],v+h/2*k1[1]),k3=f(t+h/2,x+h/2*k2[0],v+h/2*k2[1]),k4=f(t+h,x+h*k3[0],v+h*k3[1]);
+      x+=h/6*(k1[0]+2*k2[0]+2*k3[0]+k4[0]);v+=h/6*(k1[1]+2*k2[1]+2*k3[1]+k4[1]);t+=h;
+    }
+    if(n>50)pts.push([x,v]);
+  }
+  const cv=document.getElementById('pc');
+  const draw=()=>{
+    const r=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+    cv.width=W*r;cv.height=H*r;
+    const c=cv.getContext('2d');c.scale(r,r);c.clearRect(0,0,W,H);
+    const ink=getComputedStyle(document.body).color;
+    const X=p=>(p+1.8)/3.6*W,Y=q=>H-(q+1.1)/2.2*H;
+    c.strokeStyle=ink;c.globalAlpha=0.25;c.lineWidth=1;
+    c.beginPath();c.moveTo(X(-1.8),Y(0));c.lineTo(X(1.8),Y(0));c.moveTo(X(0),Y(-1.1));c.lineTo(X(0),Y(1.1));c.stroke();
+    c.globalAlpha=1;c.fillStyle='#e0a800';
+    for(const [p,q] of pts)c.fillRect(X(p)-1,Y(q)-1,2.2,2.2);
+    c.fillStyle=ink;c.font='13px Manrope, sans-serif';
+    c.fillText('x (displacement)',W-112,Y(0)-6);c.fillText('ẋ (velocity)',X(0)+6,14);
+  };
+  const ro=new ResizeObserver(draw);ro.observe(cv);
+}
+</script>
+</body>
+</html>
