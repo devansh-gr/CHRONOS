@@ -4,7 +4,7 @@
     {
       "label": "CHRONOS engine",
       "type": "shell",
-      "command": "backend/.venv/bin/uvicorn app:app --app-dir backend --host 127.0.0.1 --port 8765 --reload --reload-dir backend",
+      "command": "backend/.venv/bin/uvicorn server:app --app-dir backend --host 127.0.0.1 --port 8765 --reload --reload-dir backend",
       "isBackground": true,
       "problemMatcher": { "pattern": { "regexp": "^x" }, "background": { "activesBegin": "Started reloader", "activesEnd": "Application startup complete" } },
       "presentation": { "panel": "dedicated", "reveal": "silent" }

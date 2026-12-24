@@ -8,6 +8,11 @@ Reward per decision: -||e|| + 1[||e|| < 0.05] - 0.02 (u/umax)^2, e measured afte
 Episodes: 25 T from states sampled on the chaotic attractor at phase 0 (truncation, so values bootstrap).
 
     .venv/bin/python train_sac.py --umax 0.15 --orbit P1-C
+    .venv/bin/python train_sac.py --umax 0.03 --robust --init exported_artifacts/sac_policy_p1_umax0.03_clean.json
+
+--robust: per trajectory, sigma = 0 with probability 0.25 else sigma ~ U(0, 0.02); 25% of trajectories start near
+the target (||e_0|| < 0.15) and 75% on the attractor. Checkpoints are selected on mean held-out capture over
+sigma in {0, 0.01}.
 """
 import argparse
 import copy
@@ -64,10 +69,10 @@ def decide(env, a):
 
 
 @torch.no_grad()
-def evaluate(actor, prm, orbit, n, umax, ics, periods=25, hold=5):
+def evaluate(actor, prm, orbit, n, umax, ics, periods=25, hold=5, sigma=0.0):
     """Deterministic policy from each initial state. Captured = ||e|| < tol for every step of the last `hold` T.
     Settling time = start of the final uninterrupted stretch inside tol, in periods."""
-    env = Duffing(prm, orbit, n, umax, dtype=torch.float64)
+    env = Duffing(prm, orbit, n, umax, sigma=sigma, dtype=torch.float64, seed=5)
     env.reset(ics[:, 0], ics[:, 1])
     pol = copy.deepcopy(actor).double()
     last_bad = torch.zeros(len(ics), dtype=torch.long)
@@ -89,6 +94,8 @@ def main():
     ap.add_argument("--episodes", type=int, default=120)
     ap.add_argument("--envs", type=int, default=256)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--robust", action="store_true")
+    ap.add_argument("--init", default=None, help="exported policy JSON to warm-start the actor mean head from")
     args = ap.parse_args()
     torch.manual_seed(args.seed)
 
@@ -105,6 +112,12 @@ def main():
     held_out = attractor_states(prm, 256, n, seed=99)
 
     actor, q1, q2 = Actor(), critic(), critic()
+    if args.init:
+        w = json.loads(Path(args.init).read_text())
+        with torch.no_grad():
+            for l, (W, b) in zip((actor.l1, actor.l2), (("W1", "b1"), ("W2", "b2"))):
+                l.weight.copy_(torch.tensor(w[W])); l.bias.copy_(torch.tensor(w[b]))
+            actor.l3.weight[0].copy_(torch.tensor(w["W3"][0])); actor.l3.bias[0] = w["b3"][0]
     q1t, q2t = copy.deepcopy(q1), copy.deepcopy(q2)
     log_alpha = torch.zeros((), requires_grad=True)
     opt_a = torch.optim.Adam(actor.parameters(), 3e-4)
@@ -120,13 +133,19 @@ def main():
     t0 = time.time()
 
     for ep in range(args.episodes):
-        ics = pool[np.random.default_rng(ep).choice(len(pool), args.envs, replace=False)]
+        rng = np.random.default_rng(ep)
+        ics = pool[rng.choice(len(pool), args.envs, replace=False)].copy()
+        if args.robust:
+            near = rng.random(args.envs) < 0.25
+            r_, th = 0.15 * np.sqrt(rng.random(near.sum())), rng.uniform(0, 2 * np.pi, near.sum())
+            ics[near] = orbit[0] + np.column_stack((r_ * np.cos(th), r_ * np.sin(th)))
+            env.sigma = torch.tensor(np.where(rng.random(args.envs) < 0.25, 0.0, rng.uniform(0, 0.02, args.envs)), dtype=torch.float32)
         env.reset(ics[:, 0], ics[:, 1])
         o = env.obs()
         ret = 0.0
         for s in range(steps_per_ep):
             with torch.no_grad():
-                a = torch.rand(args.envs) * 2 - 1 if ep < 2 else actor.sample(o)[0]
+                a = torch.rand(args.envs) * 2 - 1 if ep < 2 and not args.init else actor.sample(o)[0]
             r, o2 = decide(env, a)
             idx = (torch.arange(args.envs) + ptr) % cap
             B_o[idx], B_a[idx], B_r[idx], B_n[idx] = o, a, r, o2
@@ -134,7 +153,7 @@ def main():
             size = min(size + args.envs, cap)
             o = o2
             ret += float(r.mean())
-            if ep < 1:
+            if ep < 1 and not args.init:
                 continue
             j = torch.randint(0, size, (batch,))
             bo, ba, br, bn = B_o[j], B_a[j, None], B_r[j, None], B_n[j]
@@ -158,12 +177,13 @@ def main():
                         wt.mul_(1 - tau).add_(tau * w_)
         if ep % 5 == 4 or ep == args.episodes - 1:
             c, st = evaluate(actor, prm, orbit, n, args.umax, held_out)
-            score = (c, -(st if st is not None else 99))
+            cn = evaluate(actor, prm, orbit, n, args.umax, held_out, sigma=0.01)[0] if args.robust else c
+            score = ((c + cn) / 2, -(st if st is not None else 99))
             if score > best:
                 best, best_state = score, copy.deepcopy(actor.state_dict())
-            log.append({"episode": ep + 1, "capture": c, "median_settle_T": st, "return": ret / steps_per_ep, "alpha": float(alpha)})
+            log.append({"episode": ep + 1, "capture": c, "capture_sigma_0.01": cn, "median_settle_T": st, "return": ret / steps_per_ep, "alpha": float(alpha)})
             print(f"ep {ep + 1:4d}  {time.time() - t0:6.0f}s  return/step {ret / steps_per_ep: .3f}  alpha {float(alpha):.3f}  "
-                  f"held-out capture {c:.3f}  median settle {st if st is None else round(st, 2)} T", flush=True)
+                  f"held-out capture {c:.3f} (sigma 0.01: {cn:.3f})  median settle {st if st is None else round(st, 2)} T", flush=True)
 
     actor.load_state_dict(best_state)
     sd = {k: v.tolist() for k, v in actor.state_dict().items()}
@@ -174,9 +194,10 @@ def main():
         "W1": sd["l1.weight"], "b1": sd["l1.bias"], "W2": sd["l2.weight"], "b2": sd["l2.bias"],
         "W3": sd["l3.weight"][:1], "b3": sd["l3.bias"][:1],
         "training": {"episodes": args.episodes, "envs": args.envs, "gamma": gamma, "seconds": time.time() - t0,
-                     "best_held_out": {"capture": best[0], "median_settle_T": -best[1]}, "log": log},
+                     "robust": args.robust, "init": args.init,
+                     "best_held_out": {"score": best[0], "median_settle_T": -best[1]}, "log": log},
     }
-    name = f"sac_policy_p1{'' if args.umax == 0.15 else f'_umax{args.umax:g}'}.json"
+    name = f"sac_policy_p1{'' if args.umax == 0.15 else f'_umax{args.umax:g}'}{'_robust' if args.robust else ''}.json"
     (ART / name).write_text(json.dumps(out))
     print("wrote", ART / name)
 

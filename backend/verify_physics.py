@@ -11,13 +11,13 @@ from pathlib import Path
 import numpy as np
 
 from chronos import kernels as K
-from chronos.control import orbit_samples, periodic_lqr
-from chronos.orbits import N_SHOOT, find_orbits, monodromy_dop853
+from chronos.orbits import N_SHOOT, find_orbits
+from chronos.upo import orbit_record
 
 N = N_SHOOT  # 256 RK4 steps per forcing period, shared with the GPU integrator
 PRM = dict(d=0.30, a=-1.00, b=1.00, g=0.50, w=1.20)
-UMAX = 0.15
-LQR_Q, LQR_R = (1.0, 1.0), 1.0
+UMAX = 0.03
+LQR_Q, LQR_R = (1.0, 1.0), 10.0  # benchmark-best at the default u_max = 0.03
 OUT = Path(__file__).parent / "exported_artifacts"
 
 
@@ -63,37 +63,23 @@ def main():
     orbs = find_orbits(tup())
     out_orbits = []
     for o in orbs:
-        p = o["period"]
-        _, M = monodromy_dop853(o["s"], p, tup())
-        mu, vec = np.linalg.eig(M)
-        order = np.argsort(-np.abs(mu))
-        mu, vec = mu[order], vec[:, order]
-        real = bool(np.all(np.abs(mu.imag) < 1e-9))
-        det_target = math.exp(-PRM["d"] * p * T)
+        rec = orbit_record(o, tup(), N, q=LQR_Q, r=LQR_R)
+        mu = np.array([complex(*m) if isinstance(m, list) else m for m in rec["mu"]])
         check(o["residual_rk4"] < 1e-10, f"{o['id']}  s = ({o['s'][0]: .9f}, {o['s'][1]: .9f})  ||P(s)|| = {o['residual_rk4']:.1e}")
         check(abs(mu[0]) > 1, f"{o['id']}  mu_1 = {mu[0].real: .6f}, mu_2 = {mu[1].real: .6f}  (|mu_1| > 1: unstable)")
-        check(abs(abs(mu[0] * mu[1]) - det_target) < 1e-6 * det_target,
-              f"{o['id']}  |mu_1 mu_2| = {abs(mu[0] * mu[1]):.9f}, exp(-delta p T) = {det_target:.9f}")
-        if real and mu[0].real > 1:
+        check(abs(rec["det_M"] - rec["det_expected"]) < 1e-6 * rec["det_expected"],
+              f"{o['id']}  |mu_1 mu_2| = {rec['det_M']:.9f}, exp(-delta p T) = {rec['det_expected']:.9f}")
+        if rec["mu_real"] and mu[0].real > 1:
             verdict = "VIOLATES Pyragas odd-number limitation: one real multiplier > +1, delayed feedback cannot stabilize it"
-        elif real and mu[0].real < -1:
+        elif rec["mu_real"] and mu[0].real < -1:
             verdict = "flip saddle (mu_1 < -1): admissible for Pyragas delayed feedback"
         else:
             verdict = "complex unstable pair: no odd-number obstruction"
         print(f"        {o['id']}  {verdict}")
-        samples = orbit_samples(o["s"], p, N, tup())
-        Kt, mcl, sweeps = periodic_lqr(samples, N, tup(), q=LQR_Q, r=LQR_R, tol=1e-8, max_sweeps=2000)
-        check(np.abs(mcl).max() < 1, f"{o['id']}  periodic LQR (Q=I, R={LQR_R}): {sweeps} Riccati sweeps, closed-loop |mu| = "
-              f"{', '.join(f'{x:.2e}' for x in np.abs(mcl))}, peak |K| = {np.abs(Kt).max():.3f}")
-        out_orbits.append({
-            "id": o["id"], "period": p, "s": o["s"].tolist(), "type": o["type"],
-            "mu": [float(m.real) for m in mu] if real else [[float(m.real), float(m.imag)] for m in mu],
-            "unstable_dir": vec[:, 0].real.tolist(), "stable_dir": vec[:, 1].real.tolist(),
-            "pyragas_admissible": not (real and mu[0].real > 1),
-            "residual": o["residual_rk4"], "residual_dop853": o["residual_dop853"],
-            "samples": np.round(samples, 9).tolist(), "lqr_K": np.round(Kt, 9).tolist(),
-            "lqr_closed_loop_mu_abs": [float(x) for x in np.abs(mcl)], "lqr_sweeps": sweeps,
-        })
+        mcl, Kt = rec["lqr_closed_loop_mu_abs"], np.array(rec["lqr_K"])
+        check(max(mcl) < 1, f"{o['id']}  periodic LQR (Q=I, R={LQR_R}): {rec['lqr_sweeps']} Riccati sweeps, closed-loop |mu| = "
+              f"{', '.join(f'{x:.2e}' for x in mcl)}, peak |K| = {np.abs(Kt).max():.3f}")
+        out_orbits.append(rec)
     check(any(o["period"] == 1 for o in orbs) and any(o["period"] == 2 for o in orbs), "period-1 and period-2 UPOs found")
 
     print("\n4. Bifurcation diagram, gamma in [0.15, 0.65], 600 values, 300 T transient, 120 T recorded")

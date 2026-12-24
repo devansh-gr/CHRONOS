@@ -10,6 +10,8 @@ Metrics (target orbit x*(phi), tolerance 0.05):
   settling       start of the final uninterrupted stretch inside tolerance, in periods (captured runs, median)
   effort         integral of u^2 dt over 25 T (mean over all runs)
   RMSE           sqrt(mean ||e||^2) over the whole horizon (all runs)
+  settled_by     fraction of runs whose final in-tolerance stretch starts by 5, 10, 15, 20 T (and holds to 25 T);
+                 the 20 T value is the capture rate
 
     .venv/bin/python benchmark.py
 """
@@ -70,7 +72,8 @@ def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None):
     settle = last_bad.double() / n
     cap = settle <= PERIODS - HOLD
     k = int(cap.sum())
-    out = {"capture": k / m, "captured": k, "trials": m, "ci95": wilson(k, m),
+    out = {"settled_by": {f"{H}T": float((settle <= H).double().mean()) for H in (5, 10, 15, 20)},
+           "capture": k / m, "captured": k, "trials": m, "ci95": wilson(k, m),
            "median_settle_T": float(settle[cap].median()) if k else None,
            "p90_settle_T": float(settle[cap].quantile(0.9)) if k else None,
            "mean_effort": float(effort.mean()), "rmse": float((sq / (PERIODS * n)).mean().sqrt())}
@@ -79,7 +82,7 @@ def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None):
     return out
 
 
-def compare(prm, n, orbit, partner, umax, sigma, seed, sac_path, ics):
+def compare(prm, n, orbit, partner, umax, sigma, seed, sac_paths, ics):
     env = Duffing(prm, orbit, n, umax, sigma=sigma, dtype=torch.float64, seed=seed)
     rows = {"NONE": rollout(env, ics, "none")}
     tune = {}
@@ -98,10 +101,8 @@ def compare(prm, n, orbit, partner, umax, sigma, seed, sac_path, ics):
         if best is None or (r["capture"], -(r["median_settle_T"] or 99)) > (best[1]["capture"], -(best[1]["median_settle_T"] or 99)):
             best = (R, r)
     rows["LQR"] = {**best[1], "R": best[0], "Q": [1.0, 1.0], "tuning": tune}
-    if sac_path and Path(sac_path).exists():
-        rows["SAC"] = {**rollout(env, ics, "sac", policy=sac_policy(sac_path)), "policy": Path(sac_path).name}
-    else:
-        rows["SAC"] = None
+    for name, path in sac_paths.items():
+        rows[name] = {**rollout(env, ics, "sac", policy=sac_policy(path)), "policy": Path(path).name} if Path(path).exists() else None
     return rows
 
 
@@ -115,21 +116,24 @@ def main():
     target, partner = np.array(orbs["P1-C"]["samples"]), torch.tensor(orbs["P1-B"]["samples"], dtype=torch.float64)
     ics = attractor_states(prm, COUNT, n, seed=IC_SEED)
     results = []
-    for umax, sac in ((0.15, ART / "sac_policy_p1.json"), (0.03, ART / "sac_policy_p1_umax0.03.json")):
-        for sigma in (0.0, 0.01):
+    policies = {0.15: {"SAC_CLEAN": ART / "sac_policy_p1.json"},
+                0.03: {"SAC_CLEAN": ART / "sac_policy_p1_umax0.03_clean.json", "SAC_ROBUST": ART / "sac_policy_p1_umax0.03_robust.json"}}
+    for umax in (0.03, 0.15):
+        sac = policies[umax]
+        for sigma in (0.0, 0.01, 0.02):
             rows = compare(prm, n, target, partner, umax, sigma, 7, sac, ics)
             results.append({"u_max": umax, "sigma": sigma, "controllers": rows})
             print(f"\nu_max = {umax}, sigma = {sigma}")
-            print(f"  {'':8s} {'capture':>8s} {'95% CI':>15s} {'median ts':>10s} {'p90 ts':>8s} {'effort':>8s} {'RMSE':>7s}  setting")
+            print(f"  {'':10s} {'5T':>6s} {'10T':>6s} {'15T':>6s} {'capture':>8s} {'95% CI':>15s} {'median ts':>10s} {'effort':>8s} {'RMSE':>7s}  setting")
             for name, r in rows.items():
                 if r is None:
-                    print(f"  {name:8s} not trained"); continue
+                    print(f"  {name:10s} not trained"); continue
                 ci = f"[{r['ci95'][0]:.3f}, {r['ci95'][1]:.3f}]"
                 ts = "-" if r["median_settle_T"] is None else f"{r['median_settle_T']:.2f} T"
-                p90 = "-" if r["p90_settle_T"] is None else f"{r['p90_settle_T']:.2f}"
+                sb = " ".join(f"{r['settled_by'][h]*100:5.1f}%" for h in ("5T", "10T", "15T"))
                 extra = {"PYRAGAS": lambda: f"K = {r['gain']}, {r['captured_on_partner']} captured on partner P1-B",
-                         "LQR": lambda: f"Q = I, R = {r['R']}", "SAC": lambda: r["policy"]}.get(name, lambda: "")()
-                print(f"  {name:8s} {r['capture']*100:7.1f}% {ci:>15s} {ts:>10s} {p90:>8s} {r['mean_effort']:8.4f} {r['rmse']:7.4f}  {extra}")
+                         "LQR": lambda: f"Q = I, R = {r['R']}"}.get(name, lambda: r.get("policy", ""))()
+                print(f"  {name:10s} {sb} {r['capture']*100:7.1f}% {ci:>15s} {ts:>10s} {r['mean_effort']:8.4f} {r['rmse']:7.4f}  {extra}")
     summary = {"target": "P1-C", "partner": "P1-B", "horizon_T": PERIODS, "hold_T": HOLD, "tolerance": CAPTURE_TOL,
                "initial_states": f"{COUNT} on the attractor at phase 0, seed {IC_SEED}", "integrator": f"RK4 float64, h = T/{n}",
                "sac_decision_interval": f"T/{n // REPEAT}", "results": results, "seconds": time.time() - t0}

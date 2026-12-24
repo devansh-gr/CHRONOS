@@ -49,7 +49,7 @@ class Duffing:
         """One RK4 step with u already clipped to +-umax by the caller."""
         t = torch.tensor(self.k * self.h, dtype=self.dtype)
         self.x, self.v = rk4(t, self.x, self.v, u, self.h, self.d, self.a, self.b, self.g, self.w)
-        if self.sigma > 0:
+        if torch.is_tensor(self.sigma) or self.sigma > 0:  # scalar, or one sigma per trajectory
             self.v = self.v + self.sigma * math.sqrt(self.h) * torch.randn(self.x.shape, generator=self.gen, dtype=self.dtype)
         self.k += 1
 
