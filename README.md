@@ -1,16 +1,16 @@
-# CHRONOS · Plate 01 · The Fold
+# CHRONOS
 
-This is a GPU lab for chaos control in the forced double-well Duffing oscillator.
+Chaos control in the forced double-well Duffing oscillator: classical control, reinforcement learning, and a hybrid of the two.
 
     x'' + δx' + αx + βx³ = γ cos(ωt) + u(t),   |u| ≤ u_max,   δ = 0.3, α = −1, β = 1, γ = 0.5, ω = 1.2
 
-The browser integrates 65,536 states at once in WebGL2 fragment shaders, alongside an uncontrolled ghost ensemble started from the same states. Five controllers run on the GPU: none, Pyragas delayed feedback, periodic LQR, a Soft Actor-Critic policy trained in PyTorch, and a hybrid that hands the SAC policy over to LQR near the target. All of them use the same RK4 scheme as the Python engine, h = T/256.
+The frontend is a 3D side-by-side race. 150 nearly identical starting states run in three lanes at once: no control, periodic LQR, and either the SAC policy alone or the SAC-to-LQR hybrid. Each lane draws the double-well potential tilting with the drive, the states rolling on it, and a trail of where each state has been. The physics in `frontend/src/sim.js` is the same RK4 scheme as the Python engine (h = T/256), with the exported LQR gains, Riccati tables and PyTorch actor weights evaluated in JavaScript. Run over 1,000 attractor states, it reproduces the Python benchmark within its confidence intervals.
 
 ## Run
 
     ./dev.sh
 
-This starts the engine on `127.0.0.1:8765` and the plate on `localhost:5173`. If you build the frontend without the engine (`npm run build`), it falls back to `public/preset_default.json`, and UPOs are then only available at the default parameters.
+This starts the engine on `127.0.0.1:8765` and the frontend on `localhost:5173`. The frontend needs no server: it reads everything (orbits, gains, policy weights, benchmark) from `public/preset_default.json`, which `server.py --export` writes. `npm run build` gives a static site that runs anywhere.
 
 ## Rebuild the science
 
@@ -45,11 +45,12 @@ Capture means ‖x − x*(φ)‖ < 0.05 held for the whole final 5 T. Pyragas ga
 - HYBRID hands off at the boundary and beats both pure controllers at every noise level at u_max = 0.03: +34.8, +27.0 and +10.9 points over LQR. It also uses less control effort than either (∫u² dt over 25 T: 0.023, against 0.066 for SAC and 0.077 for LQR at σ = 0).
 - Retraining SAC with noise (SAC robust) was the wrong fix. It lost clean capture and still trails LQR under noise.
 - Pyragas is model-free and can't tell P1-C from its mirror image. At u_max = 0.15, 436 of the 1,000 states settle on P1-B instead.
-- The COMPARE basin covers the whole box [−2, 2]², and SAC was only trained on attractor states. Off the attractor it extrapolates, so basin percentages read lower than the benchmark (LQR 57.8%, HYBRID 87.5%) and the two sets of numbers should not be mixed. The plate draws the attractor section over the basin to show where SAC was trained.
 
-## Plate controls
+## Frontend
 
-- **Top rail:** drag any number sideways to scrub it, or click it to type a value. The ⫶ glyph next to γ opens the bifurcation strip. The rail also switches between the FLOW, STROBE, BASIN and COMPARE modes.
-- **COMPARE:** pick any two controllers for the left and right halves.
-- **Bottom rail:** controller (HYBRID by default; in HYBRID with U on, the cobalt ellipse is the LQR handoff region and the dashed one is where control returns to SAC), SAC variant (robust or clean), Pyragas gain K, target orbit with its Floquet multipliers, and three toggles: U (UPO skeleton), G (ghost), F (force field). It also shows live capture, HOLD/RUN and EXPORT.
-- **Canvas:** press and drag to drop a fresh droplet of 65,536 states; the drag radius sets its size ε. Click an orbit to make it the control target. Keys: Space pauses, R reseeds onto the attractor.
+- It plays on load. REPLAY restarts all three lanes from the same cluster, and Space pauses.
+- NOISE switches σ between 0 and 0.01 live.
+- AI ONLY / AI + MATH switches the third lane between pure SAC and the hybrid.
+- Research Data opens the equation, Floquet multipliers, the benchmark table and the control effort.
+- A state counts as locked (cyan) once it has stayed within 0.05 of the target orbit for 2 periods. That is a shorter hold than the benchmark's 5, so the lanes read higher than the table. Noisy SAC shows the biggest gap: about 15 to 20% in the lane against 2.6% in the benchmark. The ranking matches.
+- The starting cluster (spread 0.03 around (0.909, 0.419) on the attractor) was picked by searching 250 attractor points for one where the 150-state race lands near the 1,000-state benchmark. A random cluster can come out better or worse for any lane.
