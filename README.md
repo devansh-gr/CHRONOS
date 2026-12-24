@@ -42,7 +42,7 @@ Capture means ‖x − x*(φ)‖ < 0.05 held for the whole final 5 T. Pyragas ga
 
 - On its own, SAC is good at the global problem: it carries states across the attractor into the target's neighbourhood. Once it gets there it is brittle, and a little noise wrecks it (87.5% falls to 2.6% at σ = 0.01).
 - Periodic LQR is the reverse. It only works where the linearisation holds, but inside that region the Riccati gains reject noise.
-- HYBRID hands off at the boundary and beats both pure controllers at every noise level at u_max = 0.03: +34.8, +27.0 and +10.9 points over LQR. It also uses less control effort than either (mean |u|/u_max 0.023 against 0.066 for SAC at σ = 0).
+- HYBRID hands off at the boundary and beats both pure controllers at every noise level at u_max = 0.03: +34.8, +27.0 and +10.9 points over LQR. It also uses less control effort than either (∫u² dt over 25 T: 0.023, against 0.066 for SAC and 0.077 for LQR at σ = 0).
 - Retraining SAC with noise (SAC robust) was the wrong fix. It lost clean capture and still trails LQR under noise.
 - Pyragas is model-free and can't tell P1-C from its mirror image. At u_max = 0.15, 436 of the 1,000 states settle on P1-B instead.
 - The COMPARE basin covers the whole box [−2, 2]², and SAC was only trained on attractor states. Off the attractor it extrapolates, so basin percentages read lower than the benchmark (LQR 57.8%, HYBRID 87.5%) and the two sets of numbers should not be mixed. The plate draws the attractor section over the basin to show where SAC was trained.
