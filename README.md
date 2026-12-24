@@ -4,7 +4,7 @@ This is a GPU lab for chaos control in the forced double-well Duffing oscillator
 
     x'' + δx' + αx + βx³ = γ cos(ωt) + u(t),   |u| ≤ u_max,   δ = 0.3, α = −1, β = 1, γ = 0.5, ω = 1.2
 
-The browser integrates 65,536 states at once in WebGL2 fragment shaders, alongside an uncontrolled ghost ensemble started from the same states. Four controllers run on the GPU: none, Pyragas delayed feedback, periodic LQR, and a Soft Actor-Critic policy trained in PyTorch. All of them use the same RK4 scheme as the Python engine, h = T/256.
+The browser integrates 65,536 states at once in WebGL2 fragment shaders, alongside an uncontrolled ghost ensemble started from the same states. Five controllers run on the GPU: none, Pyragas delayed feedback, periodic LQR, a Soft Actor-Critic policy trained in PyTorch, and a hybrid that hands the SAC policy over to LQR near the target. All of them use the same RK4 scheme as the Python engine, h = T/256.
 
 ## Run
 
@@ -31,21 +31,25 @@ This starts the engine on `127.0.0.1:8765` and the plate on `localhost:5173`. If
 
 ## Benchmark (target P1-C, 1,000 attractor states, 25 T)
 
-Capture means ‖x − x*(φ)‖ < 0.05 for the whole final 5 T. Pyragas gain and LQR weight R are tuned over a grid.
+Capture means ‖x − x*(φ)‖ < 0.05 held for the whole final 5 T. Pyragas gain and LQR weight R are tuned per setting over a grid. HYBRID runs SAC clean outside the Riccati ellipsoid e′P̂(φ)e ≤ r² and periodic LQR inside it, where P̂ is the cost-to-go normalised by its mean eigenvalue. It leaves the LQR region at 1.25 r. R and r were picked on 1,000 separate validation states (seed 99), averaged over all three noise levels. At u_max = 0.03 that gave R = 0.1, r = 0.2. Nothing was retrained.
 
-| u_max, σ | Pyragas | LQR | SAC clean | SAC robust |
-|---|---|---|---|---|
-| 0.03, 0 | 1.0% | 54.9% | **87.5%** | 71.1% |
-| 0.03, 0.01 | 0.7% | **53.2%** | 2.6% | 50.5% |
-| 0.03, 0.02 | 0.0% | **26.4%** | 0.0% | 3.0% |
-| 0.15, 0 | 50.3% | 100% (1.68 T) | 100% (**1.39 T**) | not trained |
+| u_max, σ | Pyragas | LQR | SAC clean | SAC robust | HYBRID |
+|---|---|---|---|---|---|
+| 0.03, 0 | 1.0% | 54.9% | 87.5% | 71.1% | **89.7%** |
+| 0.03, 0.01 | 0.7% | 53.2% | 2.6% | 50.5% | **80.2%** |
+| 0.03, 0.02 | 0.0% | 26.4% | 0.0% | 3.0% | **37.3%** |
+| 0.15, 0 | 50.3% | 100% (1.68 T) | 100% (1.39 T) | not trained | 100% (1.39 T) |
 
-- At u_max = 0.03, which is 6% of the forcing, the SAC policy trained without noise captures far more than local LQR. Under noise it collapses.
-- Training with noise recovers a lot of that: 2.6% becomes 50.5% at σ = 0.01. It still does not beat LQR under noise, and it gives up clean-case capture (87.5% down to 71.1%).
+- On its own, SAC is good at the global problem: it carries states across the attractor into the target's neighbourhood. Once it gets there it is brittle, and a little noise wrecks it (87.5% falls to 2.6% at σ = 0.01).
+- Periodic LQR is the reverse. It only works where the linearisation holds, but inside that region the Riccati gains reject noise.
+- HYBRID hands off at the boundary and beats both pure controllers at every noise level at u_max = 0.03: +34.8, +27.0 and +10.9 points over LQR. It also uses less control effort than either (mean |u|/u_max 0.023 against 0.066 for SAC at σ = 0).
+- Retraining SAC with noise (SAC robust) was the wrong fix. It lost clean capture and still trails LQR under noise.
 - Pyragas is model-free and can't tell P1-C from its mirror image. At u_max = 0.15, 436 of the 1,000 states settle on P1-B instead.
+- The COMPARE basin covers the whole box [−2, 2]², and SAC was only trained on attractor states. Off the attractor it extrapolates, so basin percentages read lower than the benchmark (LQR 57.8%, HYBRID 87.5%) and the two sets of numbers should not be mixed. The plate draws the attractor section over the basin to show where SAC was trained.
 
 ## Plate controls
 
 - **Top rail:** drag any number sideways to scrub it, or click it to type a value. The ⫶ glyph next to γ opens the bifurcation strip. The rail also switches between the FLOW, STROBE, BASIN and COMPARE modes.
-- **Bottom rail:** controller, SAC variant (robust or clean), Pyragas gain K, target orbit with its Floquet multipliers, and three toggles: U (UPO skeleton), G (ghost), F (force field). It also shows live capture, HOLD/RUN and EXPORT.
+- **COMPARE:** pick any two controllers for the left and right halves.
+- **Bottom rail:** controller (HYBRID by default; in HYBRID with U on, the cobalt ellipse is the LQR handoff region and the dashed one is where control returns to SAC), SAC variant (robust or clean), Pyragas gain K, target orbit with its Floquet multipliers, and three toggles: U (UPO skeleton), G (ghost), F (force field). It also shows live capture, HOLD/RUN and EXPORT.
 - **Canvas:** press and drag to drop a fresh droplet of 65,536 states; the drag radius sets its size ε. Click an orbit to make it the control target. Keys: Space pauses, R reseeds onto the attractor.

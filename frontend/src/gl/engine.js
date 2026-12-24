@@ -5,7 +5,7 @@ export const COUNT = SIDE * SIDE
 export const STEPS = 256           // RK4 steps per forcing period
 export const PER_DRAW = 8          // RK4 steps per draw = SAC decision interval
 export const TOL = 0.05
-export const MODES = { NONE: 0, PYRAGAS: 1, LQR: 2, SAC: 3 }
+export const MODES = { NONE: 0, PYRAGAS: 1, LQR: 2, SAC: 3, HYBRID: 4 }
 
 function compile(gl, type, src) {
   const s = gl.createShader(type)
@@ -50,6 +50,7 @@ class Ensemble {
     this.fbo = this.tex.map(() => gl.createFramebuffer())
     this.cur = 0
     this.mode = MODES.NONE
+    this.policy = null   // packed SAC weights for this ensemble
     this.kSeed = 0
     this.hist = null     // [array0, array1] for Pyragas, D/4 layers each
     this.histD = 0
@@ -115,7 +116,6 @@ export class Engine {
     this.ens = [new Ensemble(gl, this), new Ensemble(gl, this)]   // [controlled (or basin left), ghost (or basin right)]
     this.orbit = null
     this.orbitTex = null
-    this.policy = null
     this.histFbo = gl.createFramebuffer()
     this.acc = null
     this.accFbo = gl.createFramebuffer()
@@ -157,15 +157,31 @@ export class Engine {
     this.orbitTex = tex(gl, L, 1, [gl.RGBA32F, gl.RGBA, gl.FLOAT], data)
   }
 
-  setPolicy(w) {
-    if (!w) { this.policy = null; return }
+  setHybrid(h) {
+    const gl = this.gl
+    this.hybrid = h
+    if (this.hybTex) gl.deleteTexture(this.hybTex)
+    this.hybTex = null
+    if (!h) return
+    const L = h.K.length, data = new Float32Array(L * 8)
+    for (let i = 0; i < L; i++) {
+      data.set([h.K[i][0], h.K[i][1], h.P[i][0], h.P[i][1]], 4 * i)
+      data[4 * (L + i)] = h.P[i][2]
+    }
+    this.hybTex = tex(gl, L, 2, [gl.RGBA32F, gl.RGBA, gl.FLOAT], data)
+  }
+
+  // Packs exported actor weights for the shader's vec4 uniforms (cached on the weights object).
+  pack(w) {
+    if (!w) return null
+    if (w._packed) return w._packed
     const W1 = new Float32Array(64 * 4), W2 = new Float32Array(256 * 4), W3 = new Float32Array(32)
     for (let n = 0; n < 32; n++) {
       for (let i = 0; i < 6; i++) W1[n * 8 + i] = w.W1[n][i]
       for (let i = 0; i < 32; i++) W2[n * 32 + i] = w.W2[n][i]
       W3[n] = w.W3[0][n]
     }
-    this.policy = { W1, W2, W3, B1: new Float32Array(w.b1), B2: new Float32Array(w.b2), B3: w.b3[0], src: w }
+    return (w._packed = { W1, W2, W3, B1: new Float32Array(w.b1), B2: new Float32Array(w.b2), B3: w.b3[0] })
   }
 
   // Seeds: Float32Array RGBA per state (x, v, 0, id), uploaded into both ensembles.
@@ -173,7 +189,7 @@ export class Engine {
     const data = new Float32Array(COUNT * 4)
     for (let i = 0; i < COUNT; i++) {
       const [x, v] = fill(i)
-      data[4 * i] = x; data[4 * i + 1] = v; data[4 * i + 2] = 0; data[4 * i + 3] = i
+      data[4 * i] = x; data[4 * i + 1] = v; data[4 * i + 2] = 0; data[4 * i + 3] = 0
     }
     this.ens[0].upload(data)
     if (both) this.ens[1].upload(data)
@@ -238,11 +254,10 @@ export class Engine {
     gl.uniform1f(L.uD, d); gl.uniform1f(L.uA, a); gl.uniform1f(L.uB, b); gl.uniform1f(L.uG, g); gl.uniform1f(L.uOmega, w)
     gl.uniform1f(L.uH, h); gl.uniform1f(L.uUmax, this.umax); gl.uniform1f(L.uSigma, this.sigma)
     gl.uniform1f(L.uKp_gain, this.kp); gl.uniform1f(L.uTol, TOL)
-    if (this.policy) {
-      const q = this.policy
-      gl.uniform4fv(L.uW1, q.W1); gl.uniform4fv(L.uW2, q.W2); gl.uniform4fv(L.uW3, q.W3)
-      gl.uniform4fv(L.uB1, q.B1); gl.uniform4fv(L.uB2, q.B2); gl.uniform1f(L.uB3, q.B3)
-    }
+    let loaded = null
+    if (this.hybrid) { gl.uniform1f(L.uR2in, this.hybrid.r ** 2); gl.uniform1f(L.uR2out, this.hybrid.r_exit ** 2) }
+    gl.uniform1i(L.uHyb, 3)
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.hybTex)
     const Lo = this.orbit ? this.orbit.samples.length : STEPS
     gl.uniform1i(L.uL, Lo)
     gl.uniform1i(L.uState, 0); gl.uniform1i(L.uOrbit, 1); gl.uniform1i(L.uHist, 2)
@@ -255,7 +270,14 @@ export class Engine {
         const e = this.ens[i]
         let mode = e.mode
         if ((mode === MODES.LQR || mode === MODES.SAC || mode === MODES.PYRAGAS) && !this.orbitTex) mode = MODES.NONE
-        if (mode === MODES.SAC && !this.policy) mode = MODES.NONE
+        if ((mode === MODES.SAC || mode === MODES.HYBRID) && !e.policy) mode = MODES.NONE
+        if (mode === MODES.HYBRID && !this.hybTex) mode = MODES.NONE
+        if ((mode === MODES.SAC || mode === MODES.HYBRID) && loaded !== e.policy) {
+          const q = e.policy
+          gl.uniform4fv(L.uW1, q.W1); gl.uniform4fv(L.uW2, q.W2); gl.uniform4fv(L.uW3, q.W3)
+          gl.uniform4fv(L.uB1, q.B1); gl.uniform4fv(L.uB2, q.B2); gl.uniform1f(L.uB3, q.B3)
+          loaded = e.policy
+        }
         gl.uniform1i(L.uMode, mode)
         const dst = 1 - e.cur
         gl.bindFramebuffer(gl.FRAMEBUFFER, e.fbo[dst])
@@ -313,8 +335,8 @@ export class Engine {
     gl.bindVertexArray(this.quad)
     gl.enable(gl.BLEND)
     gl.useProgram(this.progs.fade.p)
-    gl.blendColor(0, 0, 0, decay)
-    gl.blendFunc(gl.ZERO, gl.CONSTANT_ALPHA)
+    gl.blendColor(decay[0], decay[1], decay[2], 1)   // per-ink fade: carbon, vermilion, ghost
+    gl.blendFunc(gl.ZERO, gl.CONSTANT_COLOR)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     gl.blendFunc(gl.ONE, gl.ONE)
     const P = this.progs.points
@@ -329,6 +351,7 @@ export class Engine {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, e.tex[e.cur])
       gl.uniform1i(P.loc.uGhost, isGhost ? 1 : 0)
       gl.uniform1f(P.loc.uWeight, w)
+      gl.uniform1f(P.loc.uVermWeight, strobe ? 0.5 : 0.02)
       gl.drawArrays(gl.POINTS, 0, COUNT)
     }
     gl.disable(gl.BLEND)

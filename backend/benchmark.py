@@ -10,6 +10,9 @@ Metrics (target orbit x*(phi), tolerance 0.05):
   settling       start of the final uninterrupted stretch inside tolerance, in periods (captured runs, median)
   effort         integral of u^2 dt over 25 T (mean over all runs)
   RMSE           sqrt(mean ||e||^2) over the whole horizon (all runs)
+  HYBRID         SAC_CLEAN outside the normalised Riccati ellipsoid e' P^(phi) e <= r^2, periodic LQR inside;
+                 P^ = P / mean eigenvalue of P over the orbit, exit at (1.25 r)^2 (hysteresis). R and r are tuned on
+                 1,000 validation states (seed 99, disjoint from the test states), averaged over sigma in {0, 0.01, 0.02}
   settled_by     fraction of runs whose final in-tolerance stretch starts by 5, 10, 15, 20 T (and holds to 25 T);
                  the 20 T value is the capture rate
 
@@ -42,7 +45,7 @@ def sac_policy(path):
     return act
 
 
-def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None):
+def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None, P=None, r=None):
     env.reset(ics[:, 0], ics[:, 1])
     m, n = len(ics), env.n
     last_bad = torch.zeros(m, dtype=torch.long)
@@ -52,6 +55,9 @@ def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None):
     hist = torch.zeros(n, m, dtype=torch.float64)  # velocity one period ago (Pyragas, period-1 target)
     Kt = None if K is None else torch.as_tensor(K, dtype=torch.float64)
     u = torch.zeros(m, dtype=torch.float64)
+    inside = torch.zeros(m, dtype=torch.bool)
+    Pt = None if P is None else torch.as_tensor(P, dtype=torch.float64)
+    u_sac = torch.zeros(m, dtype=torch.float64)
     for k in range(PERIODS * n):
         if ctrl == "pyragas":
             u = (kp * (hist[k % n] - env.v)).clamp(-env.umax, env.umax) if k >= n else torch.zeros(m, dtype=torch.float64)
@@ -61,6 +67,14 @@ def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None):
             u = (-(e * Kt[k % env.L]).sum(-1)).clamp(-env.umax, env.umax)
         elif ctrl == "sac" and k % REPEAT == 0:
             u = env.umax * policy(env.obs())
+        elif ctrl == "hybrid":
+            e = env.error()
+            if k % REPEAT == 0:
+                u_sac = env.umax * policy(env.obs())
+            Pk = Pt[k % env.L]
+            lev = Pk[0, 0] * e[:, 0] ** 2 + 2 * Pk[0, 1] * e[:, 0] * e[:, 1] + Pk[1, 1] * e[:, 1] ** 2
+            inside = torch.where(inside, lev <= (1.25 * r) ** 2, lev <= r ** 2)
+            u = torch.where(inside, (-(e * Kt[k % env.L]).sum(-1)).clamp(-env.umax, env.umax), u_sac)
         env.step(u)
         effort += u ** 2 * env.h
         en = env.error().norm(dim=-1)
@@ -82,7 +96,25 @@ def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None):
     return out
 
 
-def compare(prm, n, orbit, partner, umax, sigma, seed, sac_paths, ics):
+def hybrid_tables(orbit, n, prm, R):
+    Kt, _, _, P = periodic_lqr(orbit, n, prm, q=(1.0, 1.0), r=R, tol=1e-8, max_sweeps=2000, return_P=True)
+    return Kt, P / np.linalg.eigvalsh(P).mean()
+
+
+def tune_hybrid(prm, n, orbit, umax, sac_path, val_ics):
+    pol, grid = sac_policy(sac_path), {}
+    for R in (0.1, 1.0, 10.0):
+        Kt, Pn = hybrid_tables(orbit, n, prm, R)
+        for r in (0.10, 0.15, 0.20, 0.25, 0.30):
+            caps = [rollout(Duffing(prm, orbit, n, umax, sigma=s, dtype=torch.float64, seed=3), val_ics, "hybrid",
+                            K=Kt, P=Pn, r=r, policy=pol)["capture"] for s in (0.0, 0.01, 0.02)]
+            grid[f"R={R},r={r}"] = {"captures": caps, "mean": float(np.mean(caps))}
+    best = max(grid, key=lambda k: grid[k]["mean"])
+    R, r = (float(x.split("=")[1]) for x in best.split(","))
+    return {"R": R, "r": r, "r_exit": 1.25 * r, "validation": grid}
+
+
+def compare(prm, n, orbit, partner, umax, sigma, seed, sac_paths, ics, hybrid=None):
     env = Duffing(prm, orbit, n, umax, sigma=sigma, dtype=torch.float64, seed=seed)
     rows = {"NONE": rollout(env, ics, "none")}
     tune = {}
@@ -103,6 +135,10 @@ def compare(prm, n, orbit, partner, umax, sigma, seed, sac_paths, ics):
     rows["LQR"] = {**best[1], "R": best[0], "Q": [1.0, 1.0], "tuning": tune}
     for name, path in sac_paths.items():
         rows[name] = {**rollout(env, ics, "sac", policy=sac_policy(path)), "policy": Path(path).name} if Path(path).exists() else None
+    if hybrid:
+        Kt, Pn = hybrid_tables(orbit, n, prm, hybrid["R"])
+        rows["HYBRID"] = {**rollout(env, ics, "hybrid", K=Kt, P=Pn, r=hybrid["r"], policy=sac_policy(sac_paths["SAC_CLEAN"])),
+                          "R": hybrid["R"], "r": hybrid["r"]}
     return rows
 
 
@@ -118,10 +154,14 @@ def main():
     results = []
     policies = {0.15: {"SAC_CLEAN": ART / "sac_policy_p1.json"},
                 0.03: {"SAC_CLEAN": ART / "sac_policy_p1_umax0.03_clean.json", "SAC_ROBUST": ART / "sac_policy_p1_umax0.03_robust.json"}}
+    val_ics = attractor_states(prm, COUNT, n, seed=99)
+    hyb = {u: tune_hybrid(prm, n, target, u, policies[u]["SAC_CLEAN"], val_ics) for u in (0.03, 0.15)}
+    for u, h in hyb.items():
+        print(f"HYBRID at u_max {u}: chose R = {h['R']}, r = {h['r']} (validation mean capture {h['validation'][f'R={h[chr(82)]},r={h[chr(114)]}']['mean']:.3f})")
     for umax in (0.03, 0.15):
         sac = policies[umax]
         for sigma in (0.0, 0.01, 0.02):
-            rows = compare(prm, n, target, partner, umax, sigma, 7, sac, ics)
+            rows = compare(prm, n, target, partner, umax, sigma, 7, sac, ics, hybrid=hyb[umax])
             results.append({"u_max": umax, "sigma": sigma, "controllers": rows})
             print(f"\nu_max = {umax}, sigma = {sigma}")
             print(f"  {'':10s} {'5T':>6s} {'10T':>6s} {'15T':>6s} {'capture':>8s} {'95% CI':>15s} {'median ts':>10s} {'effort':>8s} {'RMSE':>7s}  setting")
@@ -132,11 +172,11 @@ def main():
                 ts = "-" if r["median_settle_T"] is None else f"{r['median_settle_T']:.2f} T"
                 sb = " ".join(f"{r['settled_by'][h]*100:5.1f}%" for h in ("5T", "10T", "15T"))
                 extra = {"PYRAGAS": lambda: f"K = {r['gain']}, {r['captured_on_partner']} captured on partner P1-B",
-                         "LQR": lambda: f"Q = I, R = {r['R']}"}.get(name, lambda: r.get("policy", ""))()
+                         "LQR": lambda: f"Q = I, R = {r['R']}", "HYBRID": lambda: f"SAC_CLEAN + LQR R = {r['R']}, r = {r['r']}"}.get(name, lambda: r.get("policy", ""))()
                 print(f"  {name:10s} {sb} {r['capture']*100:7.1f}% {ci:>15s} {ts:>10s} {r['mean_effort']:8.4f} {r['rmse']:7.4f}  {extra}")
     summary = {"target": "P1-C", "partner": "P1-B", "horizon_T": PERIODS, "hold_T": HOLD, "tolerance": CAPTURE_TOL,
                "initial_states": f"{COUNT} on the attractor at phase 0, seed {IC_SEED}", "integrator": f"RK4 float64, h = T/{n}",
-               "sac_decision_interval": f"T/{n // REPEAT}", "results": results, "seconds": time.time() - t0}
+               "sac_decision_interval": f"T/{n // REPEAT}", "hybrid": hyb, "results": results, "seconds": time.time() - t0}
     (ART / "benchmark_summary.json").write_text(json.dumps(summary, indent=1))
     print(f"\nwrote {ART / 'benchmark_summary.json'} in {time.time() - t0:.0f} s")
 

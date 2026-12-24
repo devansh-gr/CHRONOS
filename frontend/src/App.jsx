@@ -7,6 +7,7 @@ import Bifurcation from './Bifurcation.jsx'
 
 const DEFAULT = { d: 0.3, a: -1, b: 1, g: 0.5, w: 1.2 }
 const BASIN_T = 25, HOLD_T = 5
+const CMP = ['NONE', 'PYRAGAS', 'LQR', 'SAC_CLEAN', 'SAC_ROBUST', 'HYBRID']
 const same = (p, q) => ['d', 'a', 'b', 'g', 'w'].every(k => Math.abs(p[k] - q[k]) < 1e-12)
 
 function useSize(ref) {
@@ -31,11 +32,11 @@ export default function App() {
   const [umax, setUmax] = useState(0.03)
   const [sigma, setSigma] = useState(0)
   const [kp, setKp] = useState(1.0)
-  const [ctrl, setCtrl] = useState('SAC')
+  const [ctrl, setCtrl] = useState('HYBRID')
   const [variant, setVariant] = useState('ROBUST')
   const [target, setTarget] = useState('P1-C')
   const [mode, setMode] = useState('FLOW')
-  const [cmp, setCmp] = useState({ left: 'LQR', right: 'SAC' })
+  const [cmp, setCmp] = useState({ left: 'LQR', right: 'HYBRID' })
   const [show, setShow] = useState({ U: true, G: true, F: false, BIF: false })
   const [paused, setPaused] = useState(false)
   const [split, setSplit] = useState(0.5)
@@ -73,34 +74,43 @@ export default function App() {
   const orbit = orbitsValid ? orbits.list.find(o => o.id === target) || orbits.list[0] : null
   useEffect(() => { if (orbit && orbit.id !== target) setTarget(orbit.id) }, [orbit, target])
 
-  // SAC policy for the current cap
-  const policyKey = Math.abs(umax - 0.15) < 1e-9 ? 'SAC_CLEAN_0.15' : `SAC_${variant}_0.03`
-  const policy = preset?.sac_policies?.[policyKey] || null
+  // policies and the hybrid for the current cap (trained at u_max 0.03 and 0.15, target P1-C, default parameters)
+  const at15 = Math.abs(umax - 0.15) < 1e-9
+  const pols = preset?.sac_policies || {}
+  const clean = pols[at15 ? 'SAC_CLEAN_0.15' : 'SAC_CLEAN_0.03'] || null
+  const robust = at15 ? null : pols['SAC_ROBUST_0.03'] || null
+  const hyb = preset?.hybrid && preset.hybrid.by_u_max[at15 ? '0.15' : '0.03']
+  const hybTables = hyb && preset.hybrid.tables[String(hyb.R)]
   const sacDefault = same(params, DEFAULT) && orbit?.id === 'P1-C'
-  const sacWhy = !sacDefault ? 'TRAINED FOR P1-C AT DEFAULT PARAMETERS' : !policy ? 'POLICY NOT EXPORTED' : null
-  const offDist = policy && Math.abs(umax - policy.u_max) > 1e-9
-  const ctrlWhy = c => {
-    if (c === 'NONE') return null
-    if (!orbit) return solving ? 'SOLVING ORBITS' : 'NO ORBIT FOR THESE PARAMETERS'
-    if (c === 'SAC') return sacWhy
-    if (c === 'PYRAGAS' && !orbit.pyragas_admissible) return 'ODD-NUMBER LIMITATION'
-    return null
+  const offDist = Math.abs(umax - 0.03) > 1e-9 && !at15
+  const spec = c => {                       // controller name -> engine mode, weights, reason it is unavailable
+    const name = c === 'SAC' ? `SAC_${at15 ? 'CLEAN' : variant}` : c
+    const w = { SAC_CLEAN: clean, SAC_ROBUST: robust, HYBRID: clean }[name] ?? null
+    let why = null
+    if (name !== 'NONE' && !orbit) why = solving ? 'SOLVING ORBITS' : 'NO ORBIT FOR THESE PARAMETERS'
+    else if (name.startsWith('SAC') || name === 'HYBRID') why = !sacDefault ? 'TRAINED FOR P1-C AT DEFAULT PARAMETERS' : !w ? 'NOT TRAINED AT THIS u_max' : name === 'HYBRID' && !hybTables ? 'NO HYBRID TABLES' : null
+    else if (name === 'PYRAGAS' && !orbit.pyragas_admissible) why = 'ODD-NUMBER LIMITATION'
+    const mode = why && name !== 'PYRAGAS' ? MODES.NONE : MODES[name.startsWith('SAC') ? 'SAC' : name]
+    return { name, mode, w, why }
   }
+  const ctrlWhy = c => spec(c).why
 
+  const sync = useRef({})
   useEffect(() => {
     const e = eng.current
     if (!e) return
-    if (orbit) e.setOrbit(orbit)
-    e.setPolicy(policy)
+    if (orbit && sync.current.orbit !== orbit) { e.setOrbit(orbit); sync.current.orbit = orbit }
+    if (sync.current.hyb !== hybTables) { e.setHybrid(hybTables && { ...hybTables, r: hyb.r, r_exit: hyb.r_exit }); sync.current.hyb = hybTables }
+    if (hybTables && e.hybrid) { e.hybrid.r = hyb.r; e.hybrid.r_exit = hyb.r_exit }
     e.umax = umax; e.sigma = sigma; e.kp = kp
-    const m = c => (ctrlWhy(c) && c !== 'PYRAGAS' ? MODES.NONE : MODES[c])
-    if (mode === 'BASIN') { e.ens[0].mode = m(ctrl); e.ens[1].mode = m(ctrl) }
-    else if (mode === 'COMPARE') { e.ens[0].mode = m(cmp.left); e.ens[1].mode = m(cmp.right) }
-    else { e.ens[0].mode = m(ctrl); e.ens[1].mode = MODES.NONE }
-  }) // every render: cheap uniform/state sync
+    const set = (i, c) => { const q = spec(c); e.ens[i].mode = q.mode; e.ens[i].policy = e.pack(q.w) }
+    if (mode === 'BASIN') { set(0, ctrl); set(1, ctrl) }
+    else if (mode === 'COMPARE') { set(0, cmp.left); set(1, cmp.right) }
+    else { set(0, ctrl); e.ens[1].mode = MODES.NONE }
+  }) // every render: cheap state sync
 
   // basin scans restart whenever their inputs change
-  const scanKey = `${mode}|${ctrl}|${cmp.left}|${cmp.right}|${umax}|${sigma}|${kp}|${orbit?.id}|${policyKey}|${JSON.stringify(params)}`
+  const scanKey = `${mode}|${ctrl}|${cmp.left}|${cmp.right}|${umax}|${sigma}|${kp}|${orbit?.id}|${variant}|${JSON.stringify(params)}`
   const scan = useRef({ k0: 0, active: false })
   useEffect(() => {
     const e = eng.current
@@ -138,7 +148,7 @@ export default function App() {
           if (mode === 'STROBE') e.advance((STEPS - (e.k % STEPS)) / PER_DRAW || STEPS / PER_DRAW)
           else e.advance(1)
         }
-        e.render({ decay: mode === 'STROBE' ? 0.55 : 0.93, ghost: show.G, strobe: mode === 'STROBE' })
+        e.render({ decay: mode === 'STROBE' ? [0.55, 0.55, 0.55] : [0.93, 0.985, 0.95], ghost: show.G, strobe: mode === 'STROBE' })
       }
       frames++
       if (now - lastStat > 500) {
@@ -170,21 +180,24 @@ export default function App() {
   const toPhase = (px, py) => [(px / size.w) * 2 * xr - xr, vr - (py / size.h) * 2 * vr]
 
   // droplet: press, drag radius, release
+  const dropRef = useRef(null)   // read by the handlers directly, so a press and release in one frame still seeds
   const onDown = ev => {
     if (mode !== 'FLOW' && mode !== 'STROBE') return
     const r = stage.current.getBoundingClientRect()
     const [x, v] = toPhase(ev.clientX - r.left, ev.clientY - r.top)
-    setDrop({ x, v, eps: 0.02 })
+    setDrop(dropRef.current = { x, v, eps: 0.02 })
   }
   const onMove = ev => {
-    if (!drop) return
+    const d = dropRef.current
+    if (!d) return
     const r = stage.current.getBoundingClientRect()
     const [x, v] = toPhase(ev.clientX - r.left, ev.clientY - r.top)
-    setDrop(d => ({ ...d, eps: Math.max(0.005, Math.hypot(x - d.x, v - d.v)) }))
+    setDrop(dropRef.current = { ...d, eps: Math.max(0.005, Math.hypot(x - d.x, v - d.v)) })
   }
   const onUp = () => {
-    if (drop) eng.current?.seedDroplet(drop.x, drop.v, drop.eps)
-    setDrop(null)
+    const d = dropRef.current
+    if (d) eng.current?.seedDroplet(d.x, d.v, d.eps)
+    setDrop(dropRef.current = null)
   }
 
   const exportPlate = useCallback(() => {
@@ -192,7 +205,8 @@ export default function App() {
     if (!e) return
     const record = {
       plate: 'CHRONOS Plate 01, The Fold', exported: new Date().toISOString(), mode,
-      params, u_max: umax, sigma, controller: mode === 'COMPARE' ? cmp : ctrl, sac_policy: ctrl === 'SAC' ? policyKey : null,
+      params, u_max: umax, sigma, controller: mode === 'COMPARE' ? { left: spec(cmp.left).name, right: spec(cmp.right).name } : spec(ctrl).name,
+      hybrid: hyb && { lqr_R: hyb.R, enter_radius: hyb.r, exit_radius: hyb.r_exit, metric: "e' P^(phi) e, P^ = Riccati cost-to-go / its mean eigenvalue" },
       pyragas_gain: kp, target: orbit && { id: orbit.id, period: orbit.period, s: orbit.s, mu: orbit.mu, type: orbit.type },
       integrator: 'GPU float32 RK4, h = T/256, u held per step (SAC per 8 steps)', ensemble: 65536,
       elapsed_T: read.t, captured_fraction: { controlled: read.cap[0], [mode === 'COMPARE' ? 'right' : 'ghost']: read.cap[1] },
@@ -202,20 +216,27 @@ export default function App() {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
     save(new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' }), `chronos-${stamp}.json`)
     canvas.current.toBlob(b => save(b, `chronos-${stamp}.png`))
-  }, [mode, params, umax, sigma, cmp, ctrl, policyKey, kp, orbit, read])
+  }, [mode, params, umax, sigma, cmp, ctrl, variant, kp, orbit, read, hyb]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (err) return <div className="fatal"><b>CHRONOS</b><span>{err}</span></div>
 
   const k = read.k, L = orbit?.samples.length || STEPS
   const field = show.F && orbit && mode !== 'BASIN' && mode !== 'COMPARE' ? fieldArrows() : null
+  function hybridForce(w, x, v, phase, xs, vs) {
+    const i = k % L, P = hybTables.P[i], K = hybTables.K[i], ex = x - xs, ev = v - vs
+    if (P[0] * ex * ex + 2 * P[1] * ex * ev + P[2] * ev * ev <= hyb.r ** 2) return Math.max(-umax, Math.min(umax, -(K[0] * ex + K[1] * ev)))
+    return sacForce(w, umax, x, v, phase, xs, vs)
+  }
   function fieldArrows() {
-    if (ctrl !== 'LQR' && ctrl !== 'SAC') return []
-    if (ctrl === 'SAC' && (sacWhy || !policy)) return []
+    const q = spec(ctrl)
+    if (ctrl !== 'LQR' && ctrl !== 'SAC' && ctrl !== 'HYBRID') return []
+    if (ctrl !== 'LQR' && q.why) return []
     const phase = (2 * Math.PI * (k % STEPS)) / STEPS, [xs, vs] = orbit.samples[k % L]
     const out = []
     for (let x = -Math.floor(xr / 0.25) * 0.25; x <= xr; x += 0.25)
       for (let v = -2; v <= 2.001; v += 0.25) {
-        const u = ctrl === 'SAC' ? sacForce(policy, umax, x, v, phase, xs, vs) : lqrForce(orbit, umax, k, x, v)
+        const u = ctrl === 'LQR' ? lqrForce(orbit, umax, k, x, v) : ctrl === 'SAC' ? sacForce(q.w, umax, x, v, phase, xs, vs)
+          : hybridForce(q.w, x, v, phase, xs, vs)
         out.push([x, v, u / umax])
       }
     return out
@@ -278,6 +299,20 @@ export default function App() {
               {cur && <circle className="now" cx={cur[0]} cy={cur[1]} r={3} />}
             </g>
           })()}
+          {mode !== 'BASIN' && mode !== 'COMPARE' && show.U && ctrl === 'HYBRID' && !ctrlWhy('HYBRID') && (() => {
+            // handoff region e' P^ e <= r^2 at the current forcing phase (phase 0 in STROBE)
+            const i = mode === 'STROBE' ? 0 : k % L, [a, b, c] = hybTables.P[i], [xs, vs] = orbit.samples[i]
+            const tr = (a + c) / 2, dt = Math.sqrt(((a - c) / 2) ** 2 + b * b), l1 = tr + dt, l2 = tr - dt
+            const ang = 0.5 * Math.atan2(2 * b, a - c), [px, py] = toPx(xs, vs), sc = size.h / (2 * vr)
+            const deg = -ang * 180 / Math.PI
+            return <g className="handoff" transform={`translate(${px} ${py}) rotate(${deg})`}>
+              <ellipse rx={hyb.r / Math.sqrt(l1) * sc} ry={hyb.r / Math.sqrt(l2) * sc} />
+              <ellipse className="exit" rx={hyb.r_exit / Math.sqrt(l1) * sc} ry={hyb.r_exit / Math.sqrt(l2) * sc} />
+            </g>
+          })()}
+          {(mode === 'BASIN' || mode === 'COMPARE') && preset?.attractor_section_phase0 && <g className="attractor">
+            {preset.attractor_section_phase0.map(([x, v], i) => { const [px, py] = toPx(x, v); return <rect key={i} x={px - 0.6} y={py - 0.6} width={1.2} height={1.2} /> })}
+          </g>}
           {field && <g className="field">{field.map(([x, v, f], i) => {
             const [px, py] = toPx(x, v), len = f * 16
             return <g key={i}><line x1={px} y1={py} x2={px} y2={py - len} />{Math.abs(len) > 3 && <path d={`M${px - 2},${py - len + Math.sign(len) * 3} L${px},${py - len} L${px + 2},${py - len + Math.sign(len) * 3}`} />}</g>
@@ -292,12 +327,12 @@ export default function App() {
             const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up) }
             window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up)
           }} />
-          <span className="micro tag" style={{ left: `calc(${split * 100}% - 12px)`, transform: 'translateX(-100%)' }}>{cmp.left === 'SAC' ? `SAC ${policyKey.split('_')[1]}` : cmp.left} · {(read.cap[0] * 100).toFixed(1)}%</span>
-          <span className="micro tag" style={{ left: `calc(${split * 100}% + 12px)` }}>{cmp.right === 'SAC' ? `SAC ${policyKey.split('_')[1]}` : cmp.right} · {(read.cap[1] * 100).toFixed(1)}%</span>
+          <span className="micro tag" style={{ left: `calc(${split * 100}% - 12px)`, transform: 'translateX(-100%)' }}>{spec(cmp.left).name.replace('_', ' ')} · {(read.cap[0] * 100).toFixed(1)}%</span>
+          <span className="micro tag" style={{ left: `calc(${split * 100}% + 12px)` }}>{spec(cmp.right).name.replace('_', ' ')} · {(read.cap[1] * 100).toFixed(1)}%</span>
         </>}
         {(mode === 'BASIN' || mode === 'COMPARE') && <span className="micro legend">
           INITIAL STATE <span className="lc">(x₀, x′₀) ∈ [−2, 2]²</span> · 65,536 STATES · {BASIN_T} T · CAPTURE = <span className="lc">‖e‖ &lt; {TOL}</span> HELD {HOLD_T} T ·
-          <i className="sw alab" /> FAST <i className="sw verm" /> SLOW <i className="sw char" /> NEVER · {read.scan < 1 ? `SCANNING ${(read.scan * 100).toFixed(0)}%` : 'COMPLETE'}
+          <i className="sw alab" /> FAST <i className="sw verm" /> SLOW <i className="sw char" /> NEVER · <i className="sw cob" /> ATTRACTOR AT <span className="lc">φ = 0</span> (SAC TRAINING DISTRIBUTION) · FULL BOX, NOT THE ATTRACTOR BENCHMARK · {read.scan < 1 ? `SCANNING ${(read.scan * 100).toFixed(0)}%` : 'COMPLETE'}
         </span>}
       </main>
 
@@ -306,18 +341,18 @@ export default function App() {
       <footer className="rail bottom">
         {mode === 'COMPARE' ? <>
           <span className="micro dim">LEFT</span>
-          {['NONE', 'PYRAGAS', 'LQR', 'SAC'].map(c => <button key={c} disabled={!!ctrlWhy(c) && c !== 'PYRAGAS'} className={`micro tab ${cmp.left === c ? 'on' : ''}`} onClick={() => setCmp(s => ({ ...s, left: c }))}>{c}</button>)}
+          {CMP.map(c => <button key={c} disabled={!!ctrlWhy(c) && c !== 'PYRAGAS'} title={ctrlWhy(c) || ''} className={`micro tab ${cmp.left === c ? 'on' : ''}`} onClick={() => setCmp(s => ({ ...s, left: c }))}>{c.replace('_', ' ')}</button>)}
           <span className="rule" />
           <span className="micro dim">RIGHT</span>
-          {['NONE', 'PYRAGAS', 'LQR', 'SAC'].map(c => <button key={c} disabled={!!ctrlWhy(c) && c !== 'PYRAGAS'} className={`micro tab ${cmp.right === c ? 'on' : ''}`} onClick={() => setCmp(s => ({ ...s, right: c }))}>{c}</button>)}
-        </> : ['NONE', 'PYRAGAS', 'LQR', 'SAC'].map(c => (
+          {CMP.map(c => <button key={c} disabled={!!ctrlWhy(c) && c !== 'PYRAGAS'} title={ctrlWhy(c) || ''} className={`micro tab ${cmp.right === c ? 'on' : ''}`} onClick={() => setCmp(s => ({ ...s, right: c }))}>{c.replace('_', ' ')}</button>)}
+        </> : ['NONE', 'PYRAGAS', 'LQR', 'SAC', 'HYBRID'].map(c => (
           <button key={c} disabled={!!ctrlWhy(c) && c !== 'PYRAGAS'} title={ctrlWhy(c) || ''} className={`micro tab ${ctrl === c ? 'on' : ''}`} onClick={() => setCtrl(c)}>{c}</button>))}
-        {(ctrl === 'SAC' || cmp.left === 'SAC' || cmp.right === 'SAC') && Math.abs(umax - 0.15) > 1e-9 && <span className="sub">
+        {ctrl === 'SAC' && mode !== 'COMPARE' && !at15 && <span className="sub">
           {['ROBUST', 'CLEAN'].map(v => <button key={v} className={`micro tab ${variant === v ? 'on' : ''}`} onClick={() => setVariant(v)}>{v}</button>)}
         </span>}
         {(ctrl === 'PYRAGAS' || cmp.left === 'PYRAGAS' || cmp.right === 'PYRAGAS') && <Scrub label="K" value={kp} min={0} max={5} step={0.05} onChange={setKp} />}
-        {(ctrl === 'SAC' || mode === 'COMPARE') && offDist && <span className="micro warn">OFF-DISTRIBUTION · TRAINED AT u_max {policy.u_max}</span>}
-        {ctrl === 'SAC' && sacWhy && mode !== 'COMPARE' && <span className="micro warn">SAC {sacWhy}</span>}
+        {offDist && <span className="micro warn">SAC OFF-DISTRIBUTION · TRAINED AT <span className="lc">u_max</span> 0.03, 0.15</span>}
+        {(ctrl === 'SAC' || ctrl === 'HYBRID') && ctrlWhy(ctrl) && mode !== 'COMPARE' && <span className="micro warn">{ctrl} {ctrlWhy(ctrl)}</span>}
         <span className="rule" />
         <span className="micro dim">TARGET</span>
         <select className="mono" value={orbit?.id || ''} onChange={ev => setTarget(ev.target.value)}>

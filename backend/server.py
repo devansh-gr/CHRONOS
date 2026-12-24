@@ -20,6 +20,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import benchmark
+from chronos import kernels as K
+from chronos.control import periodic_lqr
 from chronos.torch_env import attractor_states
 from chronos.upo import solve
 
@@ -49,8 +51,19 @@ def preset():
         if w:
             w.pop("training", None)
             pols[key] = w
-    return {**phys, "default_target": "P1-C", "default_u_max": 0.03, "sac_policies": pols,
-            "benchmark": _read("benchmark_summary.json")}
+    bench = _read("benchmark_summary.json")
+    prm = tuple(phys["params"][k] for k in "dabgw")
+    tgt = next(o for o in phys["orbits"] if o["id"] == "P1-C")
+    hybrid = None
+    if bench and bench.get("hybrid"):
+        hybrid = {"target": "P1-C", "by_u_max": {u: {k: h[k] for k in ("R", "r", "r_exit")} for u, h in bench["hybrid"].items()}, "tables": {}}
+        for R in {h["R"] for h in bench["hybrid"].values()}:
+            Kt, _, _, P = periodic_lqr(np.array(tgt["samples"]), N, prm, q=(1.0, 1.0), r=R, tol=1e-8, max_sweeps=2000, return_P=True)
+            P = P / np.linalg.eigvalsh(P).mean()
+            hybrid["tables"][str(R)] = {"K": np.round(Kt, 9).tolist(), "P": np.round(np.stack((P[:, 0, 0], P[:, 0, 1], P[:, 1, 1]), 1), 9).tolist()}
+    section = K.section(0.1, 0.0, 0, 200, 3000, N, *prm)
+    return {**phys, "default_target": "P1-C", "default_u_max": 0.03, "sac_policies": pols, "hybrid": hybrid,
+            "attractor_section_phase0": np.round(section, 4).tolist(), "benchmark": bench}
 
 
 class System(BaseModel):

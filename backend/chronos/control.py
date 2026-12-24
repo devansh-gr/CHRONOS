@@ -27,7 +27,7 @@ def orbit_samples(s, p, n, prm):
     return out
 
 
-def periodic_lqr(orb, n, prm, q=(1.0, 1.0), r=0.1, max_sweeps=400, tol=1e-10):
+def periodic_lqr(orb, n, prm, q=(1.0, 1.0), r=0.1, max_sweeps=400, tol=1e-10, return_P=False):
     """Discrete periodic LQR about the orbit. A_k, B_k are the one-step RK4 linearisations
     (central differences) of the plant along the orbit; the periodic Riccati difference equation
     P_k = Q + A_k' P_{k+1} (A_k - B_k K_k),  K_k = (R + B_k' P_{k+1} B_k)^-1 B_k' P_{k+1} A_k
@@ -50,6 +50,7 @@ def periodic_lqr(orb, n, prm, q=(1.0, 1.0), r=0.1, max_sweeps=400, tol=1e-10):
     Q = np.diag(q)
     P = Q.copy()
     K = np.zeros((L, 2))
+    Ps = np.empty((L, 2, 2))  # cost-to-go P_k from step k, from the last sweep
     for sweep in range(max_sweeps):
         P_start = P.copy()
         for k in range(L - 1, -1, -1):
@@ -58,11 +59,14 @@ def periodic_lqr(orb, n, prm, q=(1.0, 1.0), r=0.1, max_sweeps=400, tol=1e-10):
             K[k] = (Bk.T @ P @ A[k]).ravel() / S
             P = Q + A[k].T @ P @ (A[k] - Bk @ K[k][None, :])
             P = (P + P.T) / 2
+            Ps[k] = P
         if np.abs(P - P_start).max() < tol * max(1.0, np.abs(P).max()):
             break
     Mcl = np.eye(2)
     for k in range(L):
         Mcl = (A[k] - B[k][:, None] @ K[k][None, :]) @ Mcl
+    if return_P:
+        return K, np.linalg.eigvals(Mcl), sweep + 1, Ps
     return K, np.linalg.eigvals(Mcl), sweep + 1
 
 

@@ -16,7 +16,9 @@ uniform int uKo;                 // k mod L at the first step of this draw
 uniform int uKp;                 // k mod 256
 uniform int uSlot;               // k mod D (Pyragas delay D = 256 * period)
 uniform uint uKn;                // k, for the noise hash
-uniform int uMode;               // 0 none, 1 pyragas, 2 lqr, 3 sac
+uniform int uMode;               // 0 none, 1 pyragas, 2 lqr, 3 sac, 4 hybrid (sac outside the Riccati ellipsoid, lqr inside)
+uniform sampler2D uHyb;          // L x 2: row 0 (k1, k2, P11, P12), row 1 (P22) for the hybrid's LQR, P normalised
+uniform float uR2in, uR2out;
 uniform bool uHistReady;
 uniform float uD, uA, uB, uG, uOmega, uH, uUmax, uSigma, uKp_gain, uTol;
 uniform vec4 uW1[64]; uniform vec4 uB1[8]; uniform vec4 uW2[256]; uniform vec4 uB2[8]; uniform vec4 uW3[8]; uniform float uB3;
@@ -74,17 +76,26 @@ float policy(vec4 o0, vec2 o1) {
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 st = texelFetch(uState, p, 0);
-  float x = st.r, v = st.g, cap = st.b;
-  float u = 0.0;
+  float x = st.r, v = st.g, cap = st.b, flag = st.a;   // flag: hybrid handoff state (1 = LQR)
+  float u = 0.0, usac = 0.0;
   float hv[8];
-  if (uMode == 3) {
+  if (uMode == 3 || uMode == 4) {
     vec4 o = texelFetch(uOrbit, ivec2(uKo, 0), 0);
     float ph = TAU * float(uKp) / 256.0;
-    u = policy(vec4(x, v, sin(ph), cos(ph)), vec2(x - o.x, v - o.y));
+    usac = policy(vec4(x, v, sin(ph), cos(ph)), vec2(x - o.x, v - o.y));
+    u = usac;
   }
   for (int i = 0; i < 8; i++) {
     int kp = (uKp + i) % 256;
-    if (uMode == 2) {
+    if (uMode == 4) {
+      int j = (uKo + i) % uL;
+      vec4 o = texelFetch(uOrbit, ivec2(j, 0), 0), h0 = texelFetch(uHyb, ivec2(j, 0), 0);
+      float p22 = texelFetch(uHyb, ivec2(j, 1), 0).x;
+      vec2 e = vec2(x - o.x, v - o.y);
+      float lev = h0.z * e.x * e.x + 2.0 * h0.w * e.x * e.y + p22 * e.y * e.y;
+      flag = (flag > 0.5 ? lev <= uR2out : lev <= uR2in) ? 1.0 : 0.0;
+      u = flag > 0.5 ? clamp(-(h0.x * e.x + h0.y * e.y), -uUmax, uUmax) : usac;
+    } else if (uMode == 2) {
       vec4 o = texelFetch(uOrbit, ivec2((uKo + i) % uL, 0), 0);
       u = clamp(-(o.z * (x - o.x) + o.w * (v - o.y)), -uUmax, uUmax);
     } else if (uMode == 1) {
@@ -108,7 +119,7 @@ void main() {
     cap = length(vec2(x - o.x, v - o.y)) < uTol ? min(cap + 1.0, 1.0e7) : 0.0;
   }
   if (!(abs(x) < 50.0 && abs(v) < 50.0)) { x = 50.0; v = 50.0; cap = 0.0; }
-  oState = vec4(x, v, cap, st.a);
+  oState = vec4(x, v, cap, uMode == 4 ? flag : 0.0);
   oHist0 = vec4(hv[0], hv[1], hv[2], hv[3]);
   oHist1 = vec4(hv[4], hv[5], hv[6], hv[7]);
 }`
@@ -119,12 +130,14 @@ uniform sampler2D uState;
 uniform vec4 uView;     // x0, v0 (center) and sx, sv (clip units per phase unit)
 uniform float uSize;
 out float vCap;
+out float vC;
 void main() {
   ivec2 p = ivec2(gl_VertexID % 256, gl_VertexID / 256);
   vec4 s = texelFetch(uState, p, 0);
   vCap = s.b;
+  vC = smoothstep(32.0, 256.0, s.b);
   gl_Position = vec4((s.r - uView.x) * uView.z, (s.g - uView.y) * uView.w, 0.0, 1.0);
-  gl_PointSize = uSize;
+  gl_PointSize = mix(uSize, uSize * 5.0, vC);   // captured states draw larger so the captured core reads at a glance
 }`
 
 // R: carbon (uncaptured), G: vermilion (captured, held >= 1 period), B: graphite ghost
@@ -132,12 +145,13 @@ export const POINTS_FS = `#version 300 es
 precision highp float;
 uniform float uWeight;
 uniform bool uGhost;
+uniform float uVermWeight;
 in float vCap;
+in float vC;
 out vec4 o;
 void main() {
   if (uGhost) { o = vec4(0.0, 0.0, uWeight, 0.0); return; }
-  float c = smoothstep(32.0, 256.0, vCap);
-  o = vec4((1.0 - c) * uWeight, c * uWeight, 0.0, 0.0);
+  o = vec4((1.0 - vC) * uWeight, vC * uVermWeight, 0.0, 0.0);
 }`
 
 export const FADE_FS = `#version 300 es
