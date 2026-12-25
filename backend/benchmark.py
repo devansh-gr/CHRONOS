@@ -45,7 +45,7 @@ def sac_policy(path):
     return act
 
 
-def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None, P=None, r=None):
+def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None, P=None, r=None, periods=PERIODS):
     env.reset(ics[:, 0], ics[:, 1])
     m, n = len(ics), env.n
     last_bad = torch.zeros(m, dtype=torch.long)
@@ -58,7 +58,8 @@ def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None, P=None, 
     inside = torch.zeros(m, dtype=torch.bool)
     Pt = None if P is None else torch.as_tensor(P, dtype=torch.float64)
     u_sac = torch.zeros(m, dtype=torch.float64)
-    for k in range(PERIODS * n):
+    curve, inst = [], []
+    for k in range(periods * n):
         if ctrl == "pyragas":
             u = (kp * (hist[k % n] - env.v)).clamp(-env.umax, env.umax) if k >= n else torch.zeros(m, dtype=torch.float64)
             hist[k % n] = env.v
@@ -83,14 +84,18 @@ def rollout(env, ics, ctrl, kp=None, K=None, policy=None, partner=None, P=None, 
         if partner is not None:
             p = partner[env.k % len(partner)]
             last_bad_partner[torch.hypot(env.x - p[0], env.v - p[1]) >= CAPTURE_TOL] = env.k
+        if env.k % n == 0:  # end of a period: fraction locked under the benchmark rule, and instantaneously
+            curve.append(float(((env.k - last_bad) >= HOLD * n).double().mean()))
+            inst.append(float((en < CAPTURE_TOL).double().mean()))
     settle = last_bad.double() / n
-    cap = settle <= PERIODS - HOLD
+    cap = settle <= periods - HOLD
     k = int(cap.sum())
     out = {"settled_by": {f"{H}T": float((settle <= H).double().mean()) for H in (5, 10, 15, 20)},
            "capture": k / m, "captured": k, "trials": m, "ci95": wilson(k, m),
            "median_settle_T": float(settle[cap].median()) if k else None,
            "p90_settle_T": float(settle[cap].quantile(0.9)) if k else None,
-           "mean_effort": float(effort.mean()), "rmse": float((sq / (PERIODS * n)).mean().sqrt())}
+           "mean_effort": float(effort.mean()), "rmse": float((sq / (periods * n)).mean().sqrt()),
+           "curve": curve, "curve_instant": inst}
     if partner is not None:
         out["captured_on_partner"] = int(((last_bad_partner.double() / n) <= PERIODS - HOLD).sum())
     return out
@@ -181,5 +186,39 @@ def main():
     print(f"\nwrote {ART / 'benchmark_summary.json'} in {time.time() - t0:.0f} s")
 
 
+CURVE_T = 40
+
+
+def curves():
+    """Capture fraction at the end of every period 1..40 T (u_max 0.03), merged into benchmark_summary.json.
+    Same 1,000 test states and settings as the headline table; each controller gets a fresh noise stream
+    (seed 7), so at sigma > 0 the 25 T value is an independent repeat of the table, not the same draw."""
+    t0 = time.time()
+    phys = json.loads((ART / "physics_default.json").read_text())
+    p, n = phys["params"], phys["steps_per_period"]
+    prm = (p["d"], p["a"], p["b"], p["g"], p["w"])
+    target = np.array(next(o for o in phys["orbits"] if o["id"] == "P1-C")["samples"])
+    summ = json.loads((ART / "benchmark_summary.json").read_text())
+    ics = attractor_states(prm, COUNT, n, seed=IC_SEED)
+    hyb = summ["hybrid"]["0.03"]
+    Kh, Ph = hybrid_tables(target, n, prm, hyb["R"])
+    out = {"u_max": 0.03, "periods": CURVE_T, "rule": f"||e|| < {CAPTURE_TOL} held for the last {HOLD} T",
+           "note": "fresh noise stream per controller (seed 7); same initial states as the table", "by_sigma": {}}
+    for row in (r for r in summ["results"] if r["u_max"] == 0.03):
+        sigma = row["sigma"]
+        Kl, _, _ = periodic_lqr(target, n, prm, q=(1.0, 1.0), r=row["controllers"]["LQR"]["R"], tol=1e-8, max_sweeps=2000)
+        env = lambda: Duffing(prm, target, n, 0.03, sigma=sigma, dtype=torch.float64, seed=7)
+        runs = {"LQR": rollout(env(), ics, "lqr", K=Kl, periods=CURVE_T),
+                "SAC_CLEAN": rollout(env(), ics, "sac", policy=sac_policy(ART / "sac_policy_p1_umax0.03_clean.json"), periods=CURVE_T),
+                "SAC_ROBUST": rollout(env(), ics, "sac", policy=sac_policy(ART / "sac_policy_p1_umax0.03_robust.json"), periods=CURVE_T),
+                "HYBRID": rollout(env(), ics, "hybrid", K=Kh, P=Ph, r=hyb["r"], policy=sac_policy(ART / "sac_policy_p1_umax0.03_clean.json"), periods=CURVE_T)}
+        out["by_sigma"][str(sigma)] = {k: {"locked": [round(x, 4) for x in v["curve"]], "instant": [round(x, 4) for x in v["curve_instant"]]} for k, v in runs.items()}
+        print(f"sigma {sigma}: " + "  ".join(f"{k} 25T {100 * v['curve'][24]:.1f}% (table {100 * row['controllers'][k]['capture']:.1f}%) 40T {100 * v['curve'][39]:.1f}%" for k, v in runs.items()))
+    summ["curves_40T"] = out
+    (ART / "benchmark_summary.json").write_text(json.dumps(summ, indent=1))
+    print(f"merged curves_40T in {time.time() - t0:.0f} s")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    curves() if "--curves" in sys.argv else main()
