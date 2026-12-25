@@ -14,17 +14,17 @@ export function settle(ctx) {
   return { state, off, push, min: Math.min(...d), max: Math.max(...d), mean: mean(d), work: mean(push.map(Math.abs)) / ctx.umax, peak: Math.max(...push.map(Math.abs)) / ctx.umax }
 }
 
-// Control experiment, a quarter beat per call: the hybrid's own feedback, but told to hold the AI's settled path instead of the target.
-class Displaced extends Lane {
+// The hybrid's own feedback inside its oval, told to hold any path. Share of strips still on target after some beats of shaking.
+class Follow extends Lane {
   force() {
     const i = this.k % N, [k1, k2] = this.ctx.hyb.K[i], [xs, vs] = this.path.state[i], m = this.ctx.umax
     for (let j = 0; j < this.m; j++) this.u[j] = Math.max(-m, Math.min(m, this.path.push[i] - k1 * (this.x[j] - xs) - k2 * (this.v[j] - vs)))
   }
 }
-export function* displaced(ctx, path, beats, noise, n = 600) {
-  const L = new Displaced(ctx, '', fill(n, path.state[0][0]), fill(n, path.state[0][1]), noise, 3)
+export function* kept(ctx, path, beats, noise, n = 600) {   // a quarter beat per call
+  const L = new Follow(ctx, '', fill(n, path.state[0][0]), fill(n, path.state[0][1]), noise, 3)
   L.path = path; L.streak.fill(HOLD)
-  for (let i = 0; i < beats * N; i++) { L.step(); if (i % 64 === 63) yield null }
+  for (let i = 0; i < beats * N; i++) { L.step(); if (i % 64 === 63) yield }
   return L.locked
 }
 
@@ -36,10 +36,16 @@ export function* arrivals(ctx, starts, beats = 25) {
     for (let j = 0; j < n; j++) P[j].push([L.x[j] - xs, L.v[j] - vs])
     L.step()
     for (let j = 0; j < n; j++) { if (L.inside[j] && !was[j]) at[j] = k; was[j] = L.inside[j] }
-    if (k % N === N - 1) yield null
+    if (k % N === N - 1) yield
   }
-  const paths = P.map((p, j) => L.streak[j] >= HOLD && at[j] >= 0 && { out: p.slice(Math.max(0, at[j] - N), at[j] + 1), in: p.slice(at[j], at[j] + 3 * N), at: at[j] % N }).filter(Boolean)
-  return { paths, phase: paths.map(p => p.at).sort((a, b) => a - b)[paths.length >> 1] }
+  // Each path is read by steps from the strip's last crossing. The last point repeats once the 25 beats are over.
+  const paths = P.map((p, j) => {
+    if (L.streak[j] < HOLD || at[j] < 0) return null
+    const c = at[j], run = new Uint16Array(p.length); let q = 0
+    p.forEach((e, i) => { run[i] = q = Math.hypot(...e) < LOCK ? q + 1 : 0 })
+    return { c, at: i => p[Math.min(p.length - 1, c + i)], streak: i => run[Math.max(0, Math.min(p.length - 1, c + i))] }
+  }).filter(Boolean)
+  return { paths, phase: paths.map(p => p.c % N).sort((a, b) => a - b)[paths.length >> 1] }
 }
 
 export const oval = (P, r) => Array.from({ length: 121 }, (_, i) => { const t = i / 60 * Math.PI, c = Math.cos(t), s = Math.sin(t), q = r / Math.sqrt(P[0] * c * c + 2 * P[1] * c * s + P[2] * s * s); return [q * c, q * s] })

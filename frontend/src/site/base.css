@@ -24,7 +24,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .text-btn { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; min-height: 44px; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
 .sec { padding: 0 var(--edge); margin-top: var(--gap); max-width: 1440px; margin-inline: auto; }
-.pct { display: inline-flex; font-size: var(--pct); font-weight: 650; line-height: 0.95; letter-spacing: 0; }
+.pause { position: absolute; top: 12px; right: max(var(--edge), 50vw - 720px + var(--edge)); z-index: 2; font-size: var(--label); }
+.pct { position: relative; display: inline-flex; font-size: var(--pct); font-weight: 650; line-height: 0.95; letter-spacing: 0; }
 .pct i { font-style: normal; width: 0.6em; text-align: center; }
 .pct i:last-child { width: auto; font-size: 0.6em; margin-left: 0.04em; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

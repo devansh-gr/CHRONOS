@@ -167,7 +167,7 @@ export default function App() {
   // keyboard
   useEffect(() => {
     const on = ev => {
-      if (ev.target.tagName === 'INPUT') return
+      if (ev.target.closest?.('input, select, a, [role=spinbutton], [role=slider]') || ev.metaKey || ev.ctrlKey || ev.altKey) return
       const k = ev.key.toUpperCase()
       if (k === 'U' || k === 'G' || k === 'F') setShow(s => ({ ...s, [k]: !s[k] }))
       else if (k === ' ' && ev.target.tagName !== 'BUTTON') { ev.preventDefault(); setPaused(p => !p) }
@@ -362,7 +362,7 @@ export default function App() {
         <section>
           <h2>Settings {!same(params, DEFAULT) && <button className="text-btn" onClick={() => setParams(DEFAULT)}>Reset</button>}</h2>
           <div className="params">
-            {par('friction', 'δ', 'd', { min: 0, max: 1, step: 0.005 })}
+            {par('friction', 'δ', 'd', { min: 0, max: 1, step: 0.005, digits: 3 })}
             {par('table force', 'γ', 'g', { min: 0, max: 1, step: 0.001, digits: 3 })}
             {par('stiffness', 'α', 'a', { min: -2, max: 2, step: 0.01 })}
             {par('table speed', 'ω', 'w', { min: 0.5, max: 2, step: 0.001, digits: 3 })}

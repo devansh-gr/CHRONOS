@@ -40,7 +40,7 @@ export default function Bifurcation({ data, gamma, onGamma }) {
   const left = wrap.current ? ((gamma - g0) / (g1 - g0)) * (W() - 40) + 30 : 0
   return (
     <section className="bif" ref={wrap} onPointerDown={down}>
-      <canvas ref={cv} />
+      <canvas ref={cv} role="img" aria-label="Bifurcation diagram: where strips end up for each table force. Set the table force with its number." />
       {gamma >= g0 && gamma <= g1 && <div className="hairline" style={{ left }}><span>{gamma.toFixed(3)}</span></div>}
     </section>
   )

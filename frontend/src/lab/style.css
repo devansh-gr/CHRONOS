@@ -102,5 +102,6 @@ select { font: inherit; font-size: 16px; color: inherit; background: none; borde
   .panel { padding: 16px 20px 24px; }
   .run { position: static; }
   .tabs button, .pick, .scrub, select { min-height: 44px; }
+  .num { min-height: 44px; display: inline-flex; align-items: center; justify-content: flex-end; min-width: 64px; }
   .tabs { justify-content: space-between; }
 }
