@@ -50,7 +50,7 @@ export default function Plate({ preset }) {
           <text x="88" y="143">position</text>
         </svg>
         <div>
-          {run ? <p><b>{run.parted ? `Parted after ${run.beats} beats` : `Beat ${run.beats}`}</b> The two strips started {GAP} apart. The magnets are 2 apart.</p>
+          {run ? <p><b>{run.parted ? `Parted after ${run.beats} beats` : `Beat ${run.beats}`}</b> The two strips started {GAP} apart. The two resting places are 2 apart.</p>
             : <p>One point is one strip at one moment: where it is, and how fast it moves.</p>}
           <button className="text-btn" onClick={() => scene.current?.release()}>Release two strips</button> <span className="plate-or">or press the picture</span>
         </div>

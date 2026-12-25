@@ -207,7 +207,7 @@ export default function App() {
     const e = eng.current
     if (!e) return
     const record = {
-      plate: 'CHRONOS Plate 01, The Fold', exported: new Date().toISOString(), mode,
+      plate: 'CHRONOS lab picture', exported: new Date().toISOString(), mode,
       params, u_max: umax, sigma, controller: mode === 'COMPARE' ? { left: spec(cmp.left).name, right: spec(cmp.right).name } : spec(ctrl).name,
       hybrid: hyb && { lqr_R: hyb.R, enter_radius: hyb.r, exit_radius: hyb.r_exit, metric: "e' P^(phi) e, P^ = Riccati cost-to-go / its mean eigenvalue" },
       pyragas_gain: kp, target: orbit && { id: orbit.id, period: orbit.period, s: orbit.s, mu: orbit.mu, type: orbit.type },
@@ -338,8 +338,8 @@ export default function App() {
           <div className="tabs">{Object.keys(VIEWS).map(m => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{VIEWS[m]}</button>)}</div>
           {map ? <>
             <p>Each pixel is one start, run for {BASIN_T} beats. {mode === 'COMPARE' && 'Drag the line to compare.'}</p>
-            <div className="scale" role="img" aria-label="Colour scale: dark blue got on target soon, pale blue late, pale red never"><span>sooner</span><i /><span>later</span><i className="never" /><span>never</span></div>
-            <p>Black dots: where strips go with no control, and where the AI trained. This is the whole square, so scores differ from the test. {read.scan < 1 ? `Solving, ${(read.scan * 100).toFixed(0)}%.` : 'Solved.'}</p>
+            <div className="scale" role="img" aria-label="Colour scale: dark blue got on target soon, pale blue late, pale red not within 25 beats"><span>sooner</span><i /><span>later</span><i className="never" /><span>not in 25 beats</span></div>
+            <p>Black dots: where strips go with no control, and where the AI trained. The square includes starts outside the chaos, so scores differ from the test. {read.scan < 1 ? `Solving, ${(read.scan * 100).toFixed(0)}%.` : 'Solved.'}</p>
           </> : <p>{mode === 'FLOW' ? 'Every strip as it moves.' : 'Every strip, seen once per beat.'} Drag in the picture to drop a new group.</p>}
         </section>
 

@@ -47,6 +47,8 @@ Capture means ‖x − x*(φ)‖ < 0.05 held for the whole final 5 T. Pyragas ga
 | 0.03, 0.01 | 0.7% | 53.2% | 2.6% | 50.5% | **80.2%** |
 | 0.03, 0.02 | 0.0% | 26.4% | 0.0% | 3.0% | **37.3%** |
 | 0.15, 0 | 50.3% | 100% (1.68 T) | 100% (1.39 T) | not trained | 100% (1.39 T) |
+| 0.15, 0.01 | 28.9% | 100% (1.69 T) | 100% (1.39 T) | not trained | 100% (1.39 T) |
+| 0.15, 0.02 | 6.6% | 100% (1.70 T) | 99.8% (1.40 T) | not trained | 100% (1.39 T) |
 
 - On its own, SAC is good at the global problem: it carries states across the attractor into the target's neighbourhood. Once it gets there it is brittle, and a little noise wrecks it (87.5% falls to 2.6% at σ = 0.01).
 - Periodic LQR is the reverse. It only works where the linearisation holds, but inside that region the Riccati gains reject noise.
@@ -103,7 +105,7 @@ The page uses its own plain words. In terms of this README:
 | on target for 5 beats | captured: within 0.05 for the last 5 T |
 | AI alone, math alone, AI + math | SAC clean, LQR, HYBRID |
 
-Blue always means on target for 5 beats, and red means not.
+On the machine, blue means on target for the last 5 beats and red means not. In "Now you try", blue means on target right now.
 
 - The shake is a different test from the benchmark. It hits strips that have already settled, for a few seconds. The benchmark applies noise from the first step to 1,000 states spread over the attractor, so the two sets of percentages are not comparable.
 - The browser solver is checked against Python. Over 65,536 attractor states, all 12 combinations of controller (LQR, SAC clean, SAC robust, HYBRID) and noise (0, 0.01, 0.02) land inside the Python benchmark's 95% intervals. Numbers are in `launch/gpu_parity.json`.

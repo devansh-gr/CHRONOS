@@ -72,13 +72,13 @@ export default function Section({ preset }) {
   const { who, done, lost, free, beats } = ui, me = who === 'you', over = done || lost
   const lead = who === 'example' ? 'Example: a simulated player' : !free ? `${NAME[who]}: get ready` : me ? (over ? `You held it${ui.slow ? ' in slow motion' : ''} for` : 'You are holding it') : `${NAME[who]} ${over ? 'held it for' : 'is holding it'}`
   const note = who === 'example' ? 'Drag the handle to push, or hold the arrow keys.'
-    : !over ? (me && +beats >= GOAL ? `Past ${GOAL} beats. That counts as on target.` : me ? `With no pushes it lasts ${none}. Can you reach ${GOAL}?` : 'Same start, same limit.')
-    : me ? (+beats >= GOAL ? `That counts as on target.${ui.slow ? ' Now try it without slow motion.' : ''}` : `${ui.speed ? 'Right place, wrong speed. ' : ''}With no pushes at all it lasts ${none}.`)
+    : !over ? (me && +beats >= GOAL ? `Past ${GOAL} beats. That would count in the percentages above.` : me ? `With no pushes it lasts ${none}. Can you reach ${GOAL}?` : 'Same start, same limit.')
+    : me ? (+beats >= GOAL ? `That would count in the percentages above.${ui.slow ? ' Now try it without slow motion.' : ''}` : `${ui.speed ? 'Right place, wrong speed. ' : ''}With no pushes at all it lasts ${none}.`)
     : who === 'sac' ? `Same start, same limit. On average it is ${ui.gap.toFixed(3)} from the target. The limit is 0.05.` : `Same start, same limit. On average it is ${ui.gap.toFixed(4)} from the target.`
   return <section className="sec" id="try" ref={root}>
     <div className="try-words">
-      <h2>Now you try.</h2>
-      <p>Keep the strip on the target path. You get the same small push as the AI.</p>
+      <h2>Now you try</h2>
+      <p>Keep the strip on the target path. Your push has the same limit as the AI's.</p>
     </div>
     <div className="try-score" aria-hidden="true">
       <span>{lead}</span>
@@ -98,7 +98,7 @@ export default function Section({ preset }) {
       <button className="solid" onClick={start}>{tried ? 'Try again' : 'Start'}</button>
       <label><input type="checkbox" checked={slow} onChange={e => { setSlow(e.target.checked); if (scene.current) scene.current.slow = e.target.checked }} /><span>Slow motion<span className="try-wide"> (6 times slower)</span></span></label>
       <div>
-        <button className="text-btn" onClick={() => scene.current?.go('sac')}>Watch the AI</button>
+        <button className="text-btn" onClick={() => scene.current?.go('sac')}>Watch AI alone</button>
         <button className="text-btn" onClick={() => scene.current?.go('hybrid')}>Watch AI + math</button>
       </div>
     </div>

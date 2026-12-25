@@ -32,7 +32,7 @@ export default function Notes({ preset }) {
         <Term label={`at most ${cap}% of the table's force`}>|<var>u</var>| <span className="notes-sym">≤</span> {preset.default_u_max}</Term>
       </span>
     </div>
-    <p className="notes-lead">Every strip on this page follows this equation. <var>x</var> is how far the tip is from the middle, in units where it would rest near each magnet at −1 and +1. One beat of the table lasts 2π/{p.w} = {preset.T.toFixed(2)} time units.</p>
+    <p className="notes-lead">Every strip on this page follows this equation. A shake adds small random kicks to its speed. <var>x</var> is how far the tip is from the middle, in units where it would rest near each magnet at −1 and +1. One beat of the table lasts 2π/{p.w} = {preset.T.toFixed(2)} time units.</p>
 
     <div className="notes-cols">
       <div>
@@ -49,7 +49,7 @@ export default function Notes({ preset }) {
       </div>
       <div>
         <h3>AI + math</h3>
-        <p>The first network, unchanged, until the strip enters a small zone around the target. Then LQR takes over. It hands back only if the strip gets {(hyb.r_exit / hyb.r).toFixed(2)} times as far out as the edge of the zone. The size of the zone was chosen on 1,000 separate starts.</p>
+        <p>The first network, unchanged, until the strip enters a small oval around the target. Then LQR takes over. It hands back only if the strip gets {(hyb.r_exit / hyb.r).toFixed(2)} times as far out as the edge of the oval. The size of the oval was chosen on 1,000 separate starts.</p>
         <p>The AI's part is getting strips there. The holding is all LQR, with stiffer settings than math alone has in the demo. Given those settings, math alone holds a shake just as well.</p>
       </div>
       <div>
@@ -58,7 +58,7 @@ export default function Notes({ preset }) {
       </div>
       <div>
         <h3>The live demo and the test</h3>
-        <p>The demo lets {(65536).toLocaleString('en-US')} strips a side settle with no noise, then shakes them for a few seconds. Each strip gets its own random kicks, the same ones on both sides. Settling is played faster than the shake.</p>
+        <p>The demo lets {(65536).toLocaleString('en-US')} strips a side settle with no noise, then shakes them for a few seconds. Each strip gets its own random kicks, the same ones on both sides. While the strips settle, some whole beats are skipped, but the swing always plays at one speed.</p>
         <p>The test is harder: 1,000 starts spread over the chaos, noise from the first beat, {b.horizon_T} beats. So its scores are lower.</p>
         <p>We chose the demo's starting point from 375 candidates because it scored close to the test, and it matters. From {GROUPS.n} random ones, after {GROUPS.beats} beats with no noise, AI + math had {rg(GROUPS.calm.hybrid)} on target, AI alone {rg(GROUPS.calm.sac)} and math alone {rg(GROUPS.calm.lqr)}. At noise 0.01: {rg(GROUPS.noisy.hybrid)}, about {GROUPS.noisy.sac}% and {rg(GROUPS.noisy.lqr)}.</p>
       </div>
@@ -72,7 +72,7 @@ export default function Notes({ preset }) {
       </div>
       <div>
         <h3>Limits</h3>
-        <p>One simulated system, measured perfectly, with a known equation. One trained network per setting, so another training run could score differently. No hardware. With pushes this small, heavy noise is still too much: at 0.02 the best score is {(100 * worst.HYBRID.capture).toFixed(1)}%. With five times the push, all three reach at least {(100 * Math.min(strong.LQR.capture, strong.SAC_CLEAN.capture, strong.HYBRID.capture)).toFixed(1)}% at the same noise.</p>
+        <p>One simulated system, measured perfectly, with a known equation. One trained network per setting, so another training run could score differently. No hardware. With pushes this small, heavy noise is still too much: at 0.02 the best score is {(100 * worst.HYBRID.capture).toFixed(1)}%. With five times the push, and an AI trained for it, all three reach at least {(100 * Math.min(strong.LQR.capture, strong.SAC_CLEAN.capture, strong.HYBRID.capture)).toFixed(1)}% at the same noise.</p>
       </div>
       <div>
         <h3>The experiment behind it</h3>

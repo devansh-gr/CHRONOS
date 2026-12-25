@@ -2,12 +2,12 @@ import useWidth from './useWidth.js'
 
 // Told apart by line, weight, position and name. Never by hue: blue and red mean on and off target.
 const WHO = [
-  { id: 'SAC_ROBUST', name: 'AI, retrained with noise', short: 'AI retrained', dx: -5, line: { stroke: 'var(--soft)', strokeWidth: 3, strokeDasharray: '0.1 7' }, hollow: true },
+  { id: 'SAC_ROBUST', name: 'AI retrained on noise', short: 'AI retrained', dx: -5, line: { stroke: 'var(--soft)', strokeWidth: 3, strokeDasharray: '0.1 7' }, hollow: true },
   { id: 'SAC_CLEAN', name: 'AI alone', short: 'AI alone', dx: -8, line: { stroke: 'var(--ink)', strokeWidth: 2.5, strokeDasharray: '9 7' } },
   { id: 'LQR', name: 'Math alone', short: 'Math alone', dx: 5, line: { stroke: 'var(--ink)', strokeWidth: 2.5 }, hollow: true },
   { id: 'HYBRID', name: 'AI + math', short: 'AI + math', dx: 0, line: { stroke: 'var(--ink)', strokeWidth: 5 } },
 ]
-const NOTES = [['No noise', 'AI alone and AI + math', 'are level.'], ['Noise 0.01', 'AI alone collapses.', 'Math alone holds up well.'], ['Noise 0.02', 'Everything struggles.', 'The best is 37.3%.']]
+const NOTES = [['No noise', 'AI alone and AI + math', 'are level.'], ['Noise 0.01', 'AI alone collapses.', 'Math alone barely drops.'], ['Noise 0.02', 'All four drop.', 'The best is 37.3%.']]
 const p1 = v => `${(100 * v).toFixed(1)}%`
 
 export default function Test({ bench }) {
@@ -26,7 +26,7 @@ export default function Test({ bench }) {
   return <div className="proof-test">
     <div className="proof-say">
       <h2>The test</h2>
-      <p>1,000 strips start anywhere in the chaos. Random kicks begin on the first beat. After 25 beats, a strip counts if it stayed on target for the last 5.</p>
+      <p>1,000 strips start anywhere in the chaos. Random kicks, called noise here, begin on the first beat. After 25 beats, a strip counts if it stayed on target for the last 5.</p>
     </div>
     <figure ref={box}>
       <svg width={w} height={B + 34} aria-hidden="true">

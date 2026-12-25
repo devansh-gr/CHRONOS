@@ -54,18 +54,18 @@ export default function Survival() {
   const run = () => window.dispatchEvent(new CustomEvent('shake-with', { detail: { noise: NOISE[pick.i], beats: BEATS[pick.j], left } }))
   return <div className="proof-survival">
     <div className="proof-ask">
-      <h2>Did we pick an easy shake?</h2>
-      <p>Judge for yourself. We shook settled strips in {NI * NB} ways, from gentle to violent. At noise 0.002 all three hold. At 0.03 all three let go within a few beats. In between, AI alone always goes first.</p>
+      <h2>Did we pick a shake that suits us?</h2>
+      <p>Judge for yourself. We shook settled strips in {NI * NB} ways, from gentle to violent. At noise 0.002 all three hold. At 0.03 all three let go within a few beats. In between, AI alone always keeps the fewest.</p>
     </div>
     <figure>
       <div className="proof-scale" aria-hidden="true"><span>Strips still on target</span><span>0%</span><i /><span>100%</span></div>
       <div className="proof-maps">{MAPS.map(m => <Map key={m.id} m={m} cell={cell} onPick={c => setPick({ ...c, id: m.id })} onHover={setHover} />)}</div>
       <div className="proof-run">
         <p aria-live="polite">Noise {NOISE[cell.i].toFixed(3)} for {BEATS[cell.j]} {BEATS[cell.j] > 1 ? 'beats' : 'beat'}</p>
-        <button className="solid" onClick={run}>Run this shake above</button>
+        <button className="solid" onClick={run}>Run this shake at the top</button>
         <p className="proof-soft">{left === 'lqr' ? 'Math alone' : 'AI alone'} beside AI + math</p>
       </div>
-    <p className="proof-fair">The gap between the last two maps is tuning. Give math alone the same stronger settings that AI + math uses near the target, and the two maps match to within 0.2 points. Holding is the math's work. Getting there is the AI's.</p>
+    <p className="proof-fair">The gap between the last two maps is tuning. Give math alone the same stiffer settings that AI + math uses near the target, and the two maps match to within 0.2 points. Once strips have settled, the math does all the holding.</p>
     </figure>
     <details className="proof-more"><summary>How we measured, and the numbers</summary>
       <p>Every square is {S.settings.strips.toLocaleString('en-US')} strips, each with its own random kicks. No two squares in a map share kicks, and the three maps get the same ones. We show the lowest share on target for 5 beats, from the moment the shake stops until {S.settings.after_beats} beats later, because a short shake can knock a strip loose that only leaves afterwards. A second program checked 24 of these squares, and none differed by more than 1.3 points. Here math alone keeps one setting, the one in the demo. In the test above it was tuned again for each noise level.</p>
