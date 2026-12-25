@@ -32,13 +32,18 @@ void main() {
   vW = world(vS, 0.0); vClip = uVP * vec4(vW, 1.0); gl_Position = vClip;
 }`
 const TERRAIN_FS = `#version 300 es
-precision highp float;
+precision highp float; precision highp sampler2D;
 uniform vec3 uEye; uniform sampler2D uGlow; uniform vec4 uRect; uniform float uTime, uLock;
 in vec2 vS; in vec3 vW; in vec4 vClip; out vec4 o;
 ${SURF}
 float h2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1,0)), f.x), mix(h2(i + vec2(0,1)), h2(i + vec2(1,1)), f.x), f.y); }
 float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.07 + 7.1; a *= 0.5; } return s; }
+vec3 soft(vec2 uv, float lod) {   // 13 taps in a disc hide the square texels of a coarse mip
+  vec2 t = exp2(lod) / vec2(textureSize(uGlow, 0)); vec3 c = textureLod(uGlow, uv, lod).rgb; float w = 1.0;
+  for (int i = 0; i < 12; i++) { float a = float(i) * 2.39996, q = sqrt((float(i) + 0.5) / 12.0), k = exp(-2.0 * q * q); c += textureLod(uGlow, uv + vec2(cos(a), sin(a)) * q * 2.6 * t, lod).rgb * k; w += k; }
+  return c / w;
+}
 float line(float q, float w) { float d = abs(fract(q + 0.5) - 0.5); return 1.0 - smoothstep(w * 0.5, w * 1.6, d / max(fwidth(q), 1e-5)); }
 void main() {
   float E = energy(vS);
@@ -53,7 +58,7 @@ void main() {
   vec3 c = vec3(0.022, 0.026, 0.037) * (0.25 + 2.2 * pow(max(dot(N, L), 0.0), 1.5)) * ao + vec3(0.10, 0.12, 0.16) * spec + vec3(0.05, 0.06, 0.09) * fres;
   c += vec3(0.030, 0.033, 0.040) * line(E * 10.0, 0.8) * smoothstep(1.3, 0.1, E) * smoothstep(0.0, 0.03, length(g));
   vec2 uv = uRect.xy + (vClip.xy / vClip.w * 0.5 + 0.5) * uRect.zw + N.xy * 0.012;       // light thrown by the swarm
-  vec3 glow = textureLod(uGlow, uv, 4.0).rgb * 0.45 + textureLod(uGlow, uv, 6.0).rgb * 0.6;
+  vec3 glow = soft(uv, 3.0) * 0.45 + soft(uv, 5.0) * 0.6;
   c += min(glow, vec3(1.2)) * (0.10 + 0.5 * spec + 0.25 * (1.0 - rough));
   float edge = smoothstep(1.78, 1.42, abs(vS.x)) * smoothstep(1.22, 0.80, vS.y) * smoothstep(-1.55, -1.15, vS.y);
   o = vec4(c * edge, 1.0) + vec4(vec3(0.0012, 0.0016, 0.0024) * (1.0 - edge), 0.0);
@@ -106,7 +111,7 @@ void main() {
   o = vec4(vec3(0.9, 0.86, 0.76) * ring * (1.0 - 0.7 * uLock) + star * uLock, 0.0) * uOn;
 }`
 const ADD_FS = `#version 300 es
-precision highp float; uniform sampler2D uTex; in vec2 vUv; out vec4 o;
+precision highp float; precision highp sampler2D; uniform sampler2D uTex; in vec2 vUv; out vec4 o;
 void main() { vec3 c = texture(uTex, vUv).rgb; float m = max(c.r, max(c.g, c.b)); o = vec4(m > 1e-6 ? c * (2.2 * (1.0 - exp(-m / 2.2)) / m) : vec3(0.0), 0.0); }`
 const FADE_FS = `#version 300 es
 precision highp float; out vec4 o; void main() { o = vec4(0.0); }`

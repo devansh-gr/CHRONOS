@@ -142,6 +142,7 @@ python server.py --export \\
 
     <footer>
       <a href="https://github.com/devansh-gr/CHRONOS">Source on GitHub</a>
+        <a href="https://github.com/devansh-gr/CHRONOS/blob/main/paper/chronos_note.pdf">Technical note (PDF)</a>
       <a href="lab/">Open the GPU lab</a>
     </footer>
   </div>
