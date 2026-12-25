@@ -1,21 +1,23 @@
 # CHRONOS
 
-Chaos control in the forced double-well Duffing oscillator: classical control, reinforcement learning, and a hybrid of the two.
+A simulated steel strip hangs between two magnets on a shaking table. Its motion is chaotic. Two controllers, a small neural network and classical control, try to hold it on one repeating path using very small pushes. The AI is good at getting the strip there, the math at keeping it there. AI + math uses each for its own part.
 
-Live demo: https://devansh-gr.github.io/CHRONOS/ (GPU lab: https://devansh-gr.github.io/CHRONOS/lab/)  
+In technical terms: chaos control in the forced double-well Duffing oscillator with SAC, periodic LQR and a hybrid of the two.
+
+Live demo: https://devansh-gr.github.io/CHRONOS/ (the lab, with every control: https://devansh-gr.github.io/CHRONOS/lab/)  
 Technical note: [paper/chronos_note.pdf](paper/chronos_note.pdf)
 
     x'' + δx' + αx + βx³ = γ cos(ωt) + u(t),   |u| ≤ u_max,   δ = 0.3, α = −1, β = 1, γ = 0.5, ω = 1.2
 
 Capping the control at 6% of the driving force, a small neural network trained with soft actor-critic captures 87.5% of 1,000 chaotic starting states. Add a little noise and that falls to 2.6%. Letting classical control take over close to the target brings it back to 80.2%, with no retraining.
 
-![Two copies of the same swarm during a shake: AI alone on the left, AI plus math on the right](frontend/public/og.png)
+![The demo during a shake: AI alone on the left, AI + math on the right](frontend/public/og.png)
 
 ## Run
 
     ./dev.sh
 
-This starts the engine on `127.0.0.1:8765` and the frontend on `localhost:5173`. The frontend needs no server: it reads everything (orbits, gains, policy weights, benchmark) from `public/preset_default.json`, which `server.py --export` writes. `npm run build` gives a static site that runs anywhere, and every push to main deploys it to GitHub Pages.
+You need Node and [uv](https://docs.astral.sh/uv/). This starts the engine on `127.0.0.1:8765` and the frontend on `localhost:5173`, with the lab at `localhost:5173/lab/`. The frontend needs no server: it reads everything (orbits, gains, policy weights, benchmark) from `public/preset_default.json`, which `server.py --export` writes. `npm run build` gives a static site that runs anywhere, and every push to main deploys it to GitHub Pages.
 
 ## Rebuild the science
 
@@ -66,16 +68,55 @@ Capture means ‖x − x*(φ)‖ < 0.05 held for the whole final 5 T. Pyragas ga
 
 LQR keeps catching states as they wander past the target, so at σ = 0 and 0.01 the gap at 25 T is wider than it would be on a longer run. It is still about 20 points behind at 40 T.
 
-## Frontend
+## Why the AI lets go
 
-- The hero runs two copies of the same swarm of 65,536 states on the GPU (WebGL2), side by side. The left one is controlled by the AI alone or by LQR alone, the right one by the hybrid. It plays itself: a few seconds of chaos, then both controllers try to gather their copy onto the target orbit.
-- The swarm fast-forwards until every state on the hybrid side is locked. Hold the button to shake both sides with noise at σ = 0.01. Click the scene to drop a new swarm there.
-- The percentage on each side is the share of states that have stayed within 0.05 of the target for 5 periods, the benchmark's capture rule.
-- The shake is a different test from the benchmark. It hits swarms that have already locked, for a few seconds. The benchmark applies noise from the first step to 1,000 states spread over the attractor, so the two sets of percentages are not comparable.
+With no noise, the AI alone settles near the target and never quite on it. It circles 0.018 to 0.034 away, 0.023 on average, and the limit for "on target" is 0.05. LQR and the hybrid settle on the target itself, to four decimals. So when the noise starts, the AI has already used up almost half of its margin.
+
+We shook 600 settled strips for 7 beats at σ = 0.01. At the end, 80% of the AI's strips were within 0.05 at that instant, but only 5% had stayed there for 5 beats. For LQR it was 100% and 95%, for the hybrid 100% and 100%. The AI's strips stay close and keep slipping out.
+
+The hybrid holds because LQR does the holding. The AI's part is getting strips there. The hybrid also uses stiffer LQR gains (R = 0.1) than LQR alone does at σ = 0 and 0.01 (R = 10), and that tuning is the whole difference between them once strips have settled. With R = 0.1, LQR alone holds a shake exactly as well: after 7 beats at σ = 0.01, 0.014 and 0.02, both kept 100.0, 98.7 and 61.3% in a separate run of 1,000 settled strips, against 96.8, 62.0 and 13.9% for LQR with R = 10.
+
+As a check on the offset, we gave the hybrid's LQR law the AI's offset path to hold in place of the target. It kept about 32% of its strips through the same 7 beats.
+
+This is one trained network. Another one could settle closer or farther away.
+
+## The page
+
+Everything that moves is computed in the browser from the equation above. Top to bottom:
+
+- The machine. 65,536 strips a side: AI alone or math alone on the left, AI + math on the right, each writing on moving paper. Once they have settled, hold the button to shake both sides at σ = 0.01. Both sides get the same kicks.
+- Now you try. You get one strip and the same small pushes as the controllers.
+- Why the AI lets go. The view rides along with the target, so the offset is visible, and so is the handover from AI to math.
+- The shape of chaos. Position against speed with no pushes, and the target loop inside it. You can release two strips 0.001 apart and watch them part.
+- The test. The benchmark table above as a chart, plus a map of 180 other shakes, by strength and length, that shows where each controller lets go.
+- How it works. The equation, the controllers, the rules, the limits and the sources.
+
+The page uses its own plain words. In terms of this README:
+
+| On the page | Here |
+|---|---|
+| strip | one simulated state |
+| target | the unstable periodic orbit P1-C |
+| beat | one forcing period, T = 2π/ω |
+| push | the control force u |
+| shake, noise | random kicks to the velocity, σ |
+| on target for 5 beats | captured: within 0.05 for the last 5 T |
+| AI alone, math alone, AI + math | SAC clean, LQR, HYBRID |
+
+Blue always means on target for 5 beats, and red means not.
+
+- The shake is a different test from the benchmark. It hits strips that have already settled, for a few seconds. The benchmark applies noise from the first step to 1,000 states spread over the attractor, so the two sets of percentages are not comparable.
 - The browser solver is checked against Python. Over 65,536 attractor states, all 12 combinations of controller (LQR, SAC clean, SAC robust, HYBRID) and noise (0, 0.01, 0.02) land inside the Python benchmark's 95% intervals. Numbers are in `launch/gpu_parity.json`.
 - The default starting point, (−0.517, 0.466), was picked by hand, and the starting point changes the result. Over 12 random clouds of radius 0.03, at 24 T, the hybrid locked 79 to 100% with no noise against 33 to 60% for LQR. At σ = 0.01 it was 68 to 92% against 38 to 61%, with pure SAC at about 3%.
-- `/lab/` is the earlier GPU workbench: strobe, basins, compare and Floquet directions. It uses the engine for non-default parameters and falls back to the static preset without it.
+- The motion of each strip's tip is computed. The metal frame, and the curve of the strip between clamp and tip, are drawn.
+- The machine follows a published rebuild of the Moon and Holmes experiment: J. I. Tam and P. Holmes, "Revisiting a magneto-elastic strange attractor", Journal of Sound and Vibration 333, 1767-1780 (2014), https://doi.org/10.1016/j.jsv.2013.11.022. The pushes are our addition and exist only in simulation.
+
+`/lab/` is the workbench. It has the flow, a once-per-beat strobe, maps of which starts get on target, side-by-side comparison, delayed feedback, all seven orbits and every parameter. It uses the Python engine for non-default parameters and falls back to the static preset without it. In the flow and strobe views it counts a strip as on target after 1 beat instead of 5.
 
 ## Limits
 
 This is one simulated oscillator with perfect state measurements and a known model. It has not been tested with sensor noise, model error or hardware. At σ = 0.02 the best controller here captures 37.3%.
+
+## Fonts
+
+Familjen Grotesk and Ysabeau Office, both under the SIL Open Font License 1.1.

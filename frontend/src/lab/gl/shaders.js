@@ -161,12 +161,13 @@ out vec4 o;
 void main() { o = vec4(0.0); }`
 
 const PALETTE = `
-const vec3 PAPER = vec3(0.9529, 0.9412, 0.9098);   // #F3F0E8
-const vec3 HAIR  = vec3(0.8627, 0.8431, 0.7922);   // #DCD7CA
-const vec3 INK   = vec3(0.0784, 0.0863, 0.0980);   // #141619
-const vec3 VERM  = vec3(0.8314, 0.2196, 0.1176);   // #D4381E
-const vec3 GHOST = vec3(0.6392, 0.6196, 0.5765);   // #A39E93
-const vec3 MUTED = vec3(0.4196, 0.4039, 0.3686);   // #6B675E
+const vec3 PAPER = vec3(0.9020, 0.9176, 0.9216);   // --ground #E6EAEB
+const vec3 HAIR  = vec3(0.7961, 0.8275, 0.8392);   // #CBD3D6
+const vec3 OFF   = vec3(0.8510, 0.2275, 0.1686);   // --off #D93A2B, controlled and not on target
+const vec3 ON    = vec3(0.0863, 0.2157, 0.6196);   // --on #16379E
+const vec3 GHOST = vec3(0.5490, 0.6039, 0.6353);   // #8C9AA2, the uncontrolled copy
+const vec3 LATE  = vec3(0.6275, 0.6902, 0.8627);   // #A0B0DC, on target only near the end
+const vec3 NEVER = vec3(0.9529, 0.7843, 0.7373);   // #F3C8BC, a tint of --off
 float hair(float q, float step_) {
   float d = abs(fract(q / step_ + 0.5) - 0.5) * step_;
   return 1.0 - smoothstep(0.0, fwidth(q) * 1.0, d);
@@ -194,8 +195,8 @@ void main() {
   c = mix(c, HAIR, max(max(g * 0.7, e), ax));
   vec4 a = texture(uAcc, vUv);
   c = mix(c, GHOST, 1.0 - exp(-uGain.z * a.b));
-  c = mix(c, INK, 1.0 - exp(-uGain.x * a.r));
-  c = mix(c, VERM, 1.0 - exp(-uGain.y * a.g));
+  c = mix(c, OFF, 1.0 - exp(-uGain.x * a.r));
+  c = mix(c, ON, 1.0 - exp(-uGain.y * a.g));
   o = vec4(c, 1.0);
 }`
 
@@ -211,9 +212,9 @@ ${PALETTE}
 in vec2 vUv;
 out vec4 o;
 vec3 shade(vec4 s) {
-  if (s.b < min(uHold, uElapsed) || s.b < 1.0) return vec3(0.165, 0.169, 0.180);
+  if (s.b < min(uHold, uElapsed) || s.b < 1.0) return NEVER;
   float tc = (uElapsed - s.b) / 256.0;                    // capture time in periods
-  return mix(vec3(0.985, 0.976, 0.953), VERM, smoothstep(0.0, 20.0, tc));
+  return mix(ON, LATE, smoothstep(0.0, 20.0, tc));
 }
 void main() {
   vec2 clip = vUv * 2.0 - 1.0;

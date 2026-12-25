@@ -20,6 +20,7 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+from pathlib import Path
 
 import websockets
 
@@ -144,6 +145,7 @@ async def record(a):
                            "-an", "-vf", f"scale={w}:{h}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p",
                            "-c:v", "libx264", "-preset", "slow", "-crf", str(a.crf), "-maxrate", "24M", "-bufsize", "48M",
                            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                           "-bsf:v", "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1",
                            "-movflags", "+faststart", a.out], stdin=subprocess.PIPE)
     async with Page(9333 + a.port, w, h, a.scale) as p:
         await p.open(a.url, a.ready)
@@ -155,6 +157,8 @@ async def record(a):
             ff.stdin.write(await p.shot())
             if i % (5 * a.fps) == 0:
                 print(f"frame {i}/{frames}, {time.time() - t0:.0f} s", flush=True)
+        if a.log_js:
+            Path(a.out).with_suffix(".log.json").write_text(json.dumps(await p.js(a.log_js)))
         ff.stdin.close()
         if ff.wait():
             raise SystemExit("ffmpeg failed")
@@ -172,6 +176,7 @@ if __name__ == "__main__":
     ap.add_argument("--crf", type=int, default=15)
     ap.add_argument("--ready", default="document.querySelector('canvas')", help="JS that is truthy once the hero can start")
     ap.add_argument("--start-js", help="optional JS to run on the ready page before frame 0")
+    ap.add_argument("--log-js", help="optional JS evaluated after the last frame; its value is saved next to the video as .log.json")
     ap.add_argument("--port", type=int, default=80)
     a = ap.parse_args()
     if not shutil.which("ffmpeg"):

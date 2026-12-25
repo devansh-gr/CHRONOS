@@ -1,8 +1,0 @@
-:root {
-  --sans: 'Instrument Sans', system-ui, sans-serif;
-  --mono: 'IBM Plex Mono', ui-monospace, monospace;
-}
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html { background: #030406; color: #ECE8DF; font-family: var(--sans); -webkit-font-smoothing: antialiased; }
-body { overflow-x: hidden; }
-button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }

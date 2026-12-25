@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Engine, MODES, STEPS, PER_DRAW, TOL } from './gl/engine.js'
 import { loadPreset, solveUpo } from './data.js'
 import { lqrForce, sacForce } from './policy.js'
@@ -8,6 +8,9 @@ import Bifurcation from './Bifurcation.jsx'
 const DEFAULT = { d: 0.3, a: -1, b: 1, g: 0.5, w: 1.2 }
 const BASIN_T = 25, HOLD_T = 5
 const CMP = ['NONE', 'PYRAGAS', 'LQR', 'SAC_CLEAN', 'SAC_ROBUST', 'HYBRID']
+const NAMES = { NONE: 'No control', PYRAGAS: 'Delayed feedback (Pyragas)', LQR: 'Math alone (LQR)', SAC: 'AI alone (SAC)', SAC_CLEAN: 'AI alone (SAC)', SAC_ROBUST: 'AI retrained on noise', HYBRID: 'AI + math' }
+const VIEWS = { FLOW: 'Flow', STROBE: 'Strobe', BASIN: 'Map', COMPARE: 'Compare' }
+const minus = v => String(v).replace('-', '−')
 const same = (p, q) => ['d', 'a', 'b', 'g', 'w'].every(k => Math.abs(p[k] - q[k]) < 1e-12)
 
 function useSize(ref) {
@@ -33,12 +36,12 @@ export default function App() {
   const [sigma, setSigma] = useState(0)
   const [kp, setKp] = useState(1.0)
   const [ctrl, setCtrl] = useState('HYBRID')
-  const [variant, setVariant] = useState('ROBUST')
+  const [variant, setVariant] = useState('CLEAN')
   const [target, setTarget] = useState('P1-C')
   const [mode, setMode] = useState('FLOW')
   const [cmp, setCmp] = useState({ left: 'LQR', right: 'HYBRID' })
   const [show, setShow] = useState({ U: true, G: true, F: false, BIF: false })
-  const [paused, setPaused] = useState(false)
+  const [paused, setPaused] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [split, setSplit] = useState(0.5)
   const [read, setRead] = useState({ cap: [0, 0], t: 0, fps: 0, k: 0, scan: 0 })
   const [drop, setDrop] = useState(null)
@@ -87,9 +90,9 @@ export default function App() {
     const name = c === 'SAC' ? `SAC_${at15 ? 'CLEAN' : variant}` : c
     const w = { SAC_CLEAN: clean, SAC_ROBUST: robust, HYBRID: clean }[name] ?? null
     let why = null
-    if (name !== 'NONE' && !orbit) why = solving ? 'SOLVING ORBITS' : 'NO ORBIT FOR THESE PARAMETERS'
-    else if (name.startsWith('SAC') || name === 'HYBRID') why = !sacDefault ? 'TRAINED FOR P1-C AT DEFAULT PARAMETERS' : !w ? 'NOT TRAINED AT THIS u_max' : name === 'HYBRID' && !hybTables ? 'NO HYBRID TABLES' : null
-    else if (name === 'PYRAGAS' && !orbit.pyragas_admissible) why = 'ODD-NUMBER LIMITATION'
+    if (name !== 'NONE' && !orbit) why = solving ? 'solving for its paths' : 'no path found for these settings'
+    else if (name.startsWith('SAC') || name === 'HYBRID') why = !sacDefault ? 'trained only for P1-C at the default settings' : !w ? 'not trained at this push limit' : name === 'HYBRID' && !hybTables ? 'no handover tables' : null
+    else if (name === 'PYRAGAS' && !orbit.pyragas_admissible) why = 'cannot hold this path (odd-number limitation)'
     const mode = why && name !== 'PYRAGAS' ? MODES.NONE : MODES[name.startsWith('SAC') ? 'SAC' : name]
     return { name, mode, w, why }
   }
@@ -167,7 +170,7 @@ export default function App() {
       if (ev.target.tagName === 'INPUT') return
       const k = ev.key.toUpperCase()
       if (k === 'U' || k === 'G' || k === 'F') setShow(s => ({ ...s, [k]: !s[k] }))
-      else if (k === ' ') { ev.preventDefault(); setPaused(p => !p) }
+      else if (k === ' ' && ev.target.tagName !== 'BUTTON') { ev.preventDefault(); setPaused(p => !p) }
       else if (k === 'R') eng.current?.seedAttractor()
     }
     window.addEventListener('keydown', on)
@@ -218,7 +221,7 @@ export default function App() {
     canvas.current.toBlob(b => save(b, `chronos-${stamp}.png`))
   }, [mode, params, umax, sigma, cmp, ctrl, variant, kp, orbit, read, hyb]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (err) return <div className="fatal"><b>CHRONOS</b><span>{err}</span></div>
+  if (err) return <div className="fatal"><h1>The lab could not start</h1><p>{err}</p><p><a href={import.meta.env.BASE_URL}>Back to the main page</a></p></div>
 
   const k = read.k, L = orbit?.samples.length || STEPS
   const field = show.F && orbit && mode !== 'BASIN' && mode !== 'COMPARE' ? fieldArrows() : null
@@ -248,35 +251,33 @@ export default function App() {
   for (let x = Math.ceil(-xr); x <= Math.floor(xr); x++) ticksX.push(x)
   for (let v = -2; v <= 2; v++) ticksV.push(v)
 
+  const map = mode === 'BASIN' || mode === 'COMPARE', held = map ? `${HOLD_T} beats` : '1 beat'
+  const share = (v, name, note) => <div className="share"><b>{(v * 100).toFixed(1)}%</b><span><strong>{name}</strong>{note}</span></div>
+  const pick = (on, set, label, off, aria) => <button className="pick" aria-pressed={on} disabled={!!off} title={off || undefined} aria-label={aria} onClick={set}>{label}</button>
+  const off = c => c !== 'PYRAGAS' && ctrlWhy(c)
+  const scrub = (word, sym, value, set, o) => <Scrub label={<>{word} <i>{sym}</i></>} value={value} onChange={set} {...o} />
+  const par = (word, sym, k, o) => scrub(word, sym, params[k], v => setParams(p => ({ ...p, [k]: v })), o)
+
   return (
-    <div className={`plate ${show.BIF ? 'with-bif' : ''}`}>
-      <header className="rail top">
-        <span className="mark">CHRONOS</span><span className="micro dim">PLATE 01 · THE FOLD</span>
-        <span className="rule" />
-        <Scrub label="δ" value={params.d} min={0} max={1} step={0.005} onChange={d => setParams(p => ({ ...p, d }))} />
-        <Scrub label="α" value={params.a} min={-2} max={2} step={0.01} onChange={a => setParams(p => ({ ...p, a }))} />
-        <Scrub label="β" value={params.b} min={0.05} max={2} step={0.01} onChange={b => setParams(p => ({ ...p, b }))} />
-        <Scrub label="γ" value={params.g} min={0} max={1} step={0.001} digits={3} onChange={g => setParams(p => ({ ...p, g }))} />
-        <button className={`glyph ${show.BIF ? 'on' : ''}`} title="Bifurcation strip" onClick={() => setShow(s => ({ ...s, BIF: !s.BIF }))}>⫶</button>
-        <Scrub label="ω" value={params.w} min={0.5} max={2} step={0.001} digits={3} onChange={w => setParams(p => ({ ...p, w }))} />
-        <span className="rule" />
-        <Scrub label="u_max" value={umax} min={0} max={0.25} step={0.001} digits={3} onChange={setUmax} />
-        <Scrub label="σ" value={sigma} min={0} max={0.05} step={0.0005} digits={4} onChange={setSigma} />
-        <span className="micro dim">{(umax / Math.max(params.g, 1e-9) * 100).toFixed(0)}% OF <span className="lc">γ</span></span>
-        <span className="grow" />
-        {!same(params, DEFAULT) && <button className="micro link" onClick={() => setParams(DEFAULT)}>RESET</button>}
-        {['FLOW', 'STROBE', 'BASIN', 'COMPARE'].map(m => (
-          <button key={m} className={`micro tab ${mode === m ? 'on' : ''}`} onClick={() => setMode(m)}>{m}</button>))}
-        <span className={`micro ${online ? 'dim' : 'warn'}`}>{online ? 'ENGINE' : 'STATIC'}</span>
+    <div className={`lab ${show.BIF ? 'with-bif' : ''}`}>
+      <header className="lab-head">
+        <h1>The lab</h1>
+        <p>{(65536).toLocaleString('en-US')} simulated strips, solved live on your GPU. <a href={import.meta.env.BASE_URL}>Main page</a></p>
       </header>
 
+      <div className={`shares ${mode === 'COMPARE' ? 'two' : ''}`}>
+        {share(read.cap[0], mode === 'COMPARE' ? NAMES[spec(cmp.left).name] : NAMES[spec(ctrl).name], `on target for ${held}`)}
+        {mode === 'COMPARE' ? share(read.cap[1], NAMES[spec(cmp.right).name], `on target for ${held}`)
+          : !map && share(read.cap[1], 'No control', 'the grey copy, same starts')}
+      </div>
+
       <main className="stage" ref={stage} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp}>
-        <canvas ref={canvas} />
+        <canvas ref={canvas} role="img" aria-label={map ? 'Map of starting positions and speeds, coloured by whether and how soon each start got on target.' : 'All strips drawn by position and speed. Blue strips are on target, red strips are not.'} />
         <svg className="overlay" width={size.w} height={size.h}>
-          {ticksX.map(x => { const [px] = toPx(x, 0); return <g key={'x' + x}><line x1={px} x2={px} y1={size.h} y2={size.h - 5} /><text x={px + 3} y={size.h - 7}>{String(x).replace('-', '−')}</text></g> })}
-          {ticksV.map(v => { const [, py] = toPx(0, v); return <g key={'v' + v}><line x1={0} x2={5} y1={py} y2={py} /><text x={8} y={py - 3}>{String(v).replace('-', '−')}</text></g> })}
-          <text className="axis" x={size.w - 8} y={size.h - 7} textAnchor="end">x</text>
-          <text className="axis" x={8} y={14}>x′</text>
+          {ticksX.map(x => { const [px] = toPx(x, 0); return <g key={'x' + x}><line x1={px} x2={px} y1={size.h} y2={size.h - 7} />{px < size.w - 80 && <text x={px + 5} y={size.h - 7}>{minus(x)}</text>}</g> })}
+          {ticksV.map(v => { const [, py] = toPx(0, v); return <g key={'v' + v}><line x1={0} x2={7} y1={py} y2={py} /><text x={10} y={py - 5}>{minus(v)}</text></g> })}
+          <text className="axis" x={size.w - 8} y={size.h - 7} textAnchor="end">position</text>
+          <text className="axis" x={24} y={toPx(0, 2)[1] - 5}>speed</text>
           {mode !== 'BASIN' && mode !== 'COMPARE' && show.U && orbitsValid && orbits.list.map(o => {
             const isT = o.id === orbit?.id
             const pts = o.samples.filter((_, i) => i % 2 === 0).map(s => toPx(s[0], s[1]).join(',')).join(' ')
@@ -285,7 +286,7 @@ export default function App() {
               <g key={o.id} className={`upo ${isT ? 'target' : ''}`} onPointerDown={ev => { ev.stopPropagation(); setTarget(o.id) }}>
                 {mode === 'FLOW' && <><polygon className="hit" points={pts} /><polygon className="curve" points={pts} /></>}
                 {fixed.map(([px, py], m) => <g key={m}><circle className="hit" cx={px} cy={py} r={9} /><circle className="pt" cx={px} cy={py} r={isT ? 4 : 2.5} /></g>)}
-                {(isT || mode === 'STROBE') && <text className="lab" x={fixed[0][0] + 8} y={fixed[0][1] - 6}>{o.id}</text>}
+                {(isT || mode === 'STROBE') && <text className="lab" x={fixed[0][0] + 10} y={fixed[0][1] - 8}>{o.id}</text>}
               </g>)
           })}
           {mode !== 'BASIN' && mode !== 'COMPARE' && show.U && orbit && (() => {
@@ -319,58 +320,87 @@ export default function App() {
           })}</g>}
           {drop && (() => { const [px, py] = toPx(drop.x, drop.v); return <circle className="drop" cx={px} cy={py} r={drop.eps * size.h / (2 * vr)} /> })()}
         </svg>
-        {mode === 'COMPARE' && <>
-          <div className="divider" style={{ left: `${split * 100}%` }} onPointerDown={ev => {
+        {mode === 'COMPARE' && <div className="divider" role="slider" tabIndex={0} aria-label="Divider between left and right" aria-valuemin={5} aria-valuemax={95} aria-valuenow={Math.round(split * 100)} style={{ left: `${split * 100}%` }}
+          onKeyDown={ev => { const d = { ArrowLeft: -0.02, ArrowRight: 0.02 }[ev.key]; if (d) { ev.preventDefault(); setSplit(q => Math.min(0.95, Math.max(0.05, q + d))) } }}
+          onPointerDown={ev => {
             ev.stopPropagation()
             const r = stage.current.getBoundingClientRect()
             const mv = e2 => setSplit(Math.min(0.95, Math.max(0.05, (e2.clientX - r.left) / r.width)))
             const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up) }
             window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up)
-          }} />
-          <span className="micro tag" style={{ left: `calc(${split * 100}% - 12px)`, transform: 'translateX(-100%)' }}>{spec(cmp.left).name.replace('_', ' ')} · {(read.cap[0] * 100).toFixed(1)}%</span>
-          <span className="micro tag" style={{ left: `calc(${split * 100}% + 12px)` }}>{spec(cmp.right).name.replace('_', ' ')} · {(read.cap[1] * 100).toFixed(1)}%</span>
-        </>}
-        {(mode === 'BASIN' || mode === 'COMPARE') && <span className="micro legend">
-          INITIAL STATE <span className="lc">(x₀, x′₀) ∈ [−2, 2]²</span> · 65,536 STATES · {BASIN_T} T · CAPTURE = <span className="lc">‖e‖ &lt; {TOL}</span> HELD {HOLD_T} T ·
-          <i className="sw alab" /> FAST <i className="sw verm" /> SLOW <i className="sw char" /> NEVER · <i className="sw cob" /> ATTRACTOR AT <span className="lc">φ = 0</span> (SAC TRAINING DISTRIBUTION) · FULL BOX, NOT THE ATTRACTOR BENCHMARK · {read.scan < 1 ? `SCANNING ${(read.scan * 100).toFixed(0)}%` : 'COMPLETE'}
-        </span>}
+          }} />}
       </main>
 
       {show.BIF && preset && <Bifurcation data={preset.bifurcation} gamma={params.g} onGamma={g => setParams(p => ({ ...p, g }))} />}
 
-      <footer className="rail bottom">
-        {mode === 'COMPARE' ? <>
-          <span className="micro dim">LEFT</span>
-          {CMP.map(c => <button key={c} disabled={!!ctrlWhy(c) && c !== 'PYRAGAS'} title={ctrlWhy(c) || ''} className={`micro tab ${cmp.left === c ? 'on' : ''}`} onClick={() => setCmp(s => ({ ...s, left: c }))}>{c.replace('_', ' ')}</button>)}
-          <span className="rule" />
-          <span className="micro dim">RIGHT</span>
-          {CMP.map(c => <button key={c} disabled={!!ctrlWhy(c) && c !== 'PYRAGAS'} title={ctrlWhy(c) || ''} className={`micro tab ${cmp.right === c ? 'on' : ''}`} onClick={() => setCmp(s => ({ ...s, right: c }))}>{c.replace('_', ' ')}</button>)}
-        </> : ['NONE', 'PYRAGAS', 'LQR', 'SAC', 'HYBRID'].map(c => (
-          <button key={c} disabled={!!ctrlWhy(c) && c !== 'PYRAGAS'} title={ctrlWhy(c) || ''} className={`micro tab ${ctrl === c ? 'on' : ''}`} onClick={() => setCtrl(c)}>{c}</button>))}
-        {ctrl === 'SAC' && mode !== 'COMPARE' && !at15 && <span className="sub">
-          {['ROBUST', 'CLEAN'].map(v => <button key={v} className={`micro tab ${variant === v ? 'on' : ''}`} onClick={() => setVariant(v)}>{v}</button>)}
-        </span>}
-        {(ctrl === 'PYRAGAS' || cmp.left === 'PYRAGAS' || cmp.right === 'PYRAGAS') && <Scrub label="K" value={kp} min={0} max={5} step={0.05} onChange={setKp} />}
-        {offDist && <span className="micro warn">SAC OFF-DISTRIBUTION · TRAINED AT <span className="lc">u_max</span> 0.03, 0.15</span>}
-        {(ctrl === 'SAC' || ctrl === 'HYBRID') && ctrlWhy(ctrl) && mode !== 'COMPARE' && <span className="micro warn">{ctrl} {ctrlWhy(ctrl)}</span>}
-        <span className="rule" />
-        <span className="micro dim">TARGET</span>
-        <select className="mono" value={orbit?.id || ''} onChange={ev => setTarget(ev.target.value)}>
-          {orbitsValid && orbits.list.map(o => <option key={o.id} value={o.id}>{o.id}</option>)}
-        </select>
-        {orbit && <span className="mono read">μ₁ {mu[0]}  μ₂ {mu[1]}</span>}
-        {orbit && !orbit.pyragas_admissible && <span className="micro badge">ODD-NUMBER LIMITATION: PYRAGAS IMPOSSIBLE</span>}
-        {!orbitsValid && <span className="micro warn">{online ? (solving ? 'SOLVING UPOS' : 'NO UPOS FOUND') : 'STATIC MODE: UPOS ONLY AT DEFAULT PARAMETERS'}</span>}
-        <span className="grow" />
-        {['U', 'G', 'F'].map(t => <button key={t} title={{ U: 'UPO skeleton', G: 'uncontrolled ghost', F: 'control force field' }[t]} className={`micro key ${show[t] ? 'on' : ''}`} onClick={() => setShow(s => ({ ...s, [t]: !s[t] }))}>{t}</button>)}
-        <span className="rule" />
-        <span className="mono read"><span className="verm">{(read.cap[0] * 100).toFixed(1)}%</span>{mode !== 'COMPARE' && <span className="dim"> / {(read.cap[1] * 100).toFixed(1)}%</span>}</span>
-        <span className="micro dim">{mode === 'BASIN' || mode === 'COMPARE' ? `HELD ${HOLD_T} T` : 'CAPTURED / GHOST'}</span>
-        <span className="mono read">{read.t.toFixed(1)} T</span>
-        <span className="mono read dim">{read.fps.toFixed(0)} FPS</span>
-        <button className="micro tab" onClick={() => setPaused(p => !p)}>{paused ? 'RUN' : 'HOLD'}</button>
-        <button className="micro tab" onClick={exportPlate}>EXPORT</button>
-      </footer>
+      <aside className="panel">
+        <section>
+          <div className="tabs">{Object.keys(VIEWS).map(m => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{VIEWS[m]}</button>)}</div>
+          {map ? <>
+            <p>Each pixel is one start, run for {BASIN_T} beats. {mode === 'COMPARE' && 'Drag the line to compare.'}</p>
+            <div className="scale" role="img" aria-label="Colour scale: dark blue got on target soon, pale blue late, pale red never"><span>sooner</span><i /><span>later</span><i className="never" /><span>never</span></div>
+            <p>Black dots: where strips go with no control, and where the AI trained. This is the whole square, so scores differ from the test. {read.scan < 1 ? `Solving, ${(read.scan * 100).toFixed(0)}%.` : 'Solved.'}</p>
+          </> : <p>{mode === 'FLOW' ? 'Every strip as it moves.' : 'Every strip, seen once per beat.'} Drag in the picture to drop a new group.</p>}
+        </section>
+
+        <section>
+          <h2>Controller</h2>
+          {mode === 'COMPARE' ? <div className="sides">
+            <span /><span>left</span><span>right</span>
+            {CMP.map(c => <Fragment key={c}><span title={ctrlWhy(c) || undefined} className={off(c) ? 'dim' : ''}>{NAMES[c]}</span>
+              {['left', 'right'].map(q => <Fragment key={q}>{pick(cmp[q] === c, () => setCmp(s => ({ ...s, [q]: c })), '', off(c), `${NAMES[c]}, ${q}`)}</Fragment>)}</Fragment>)}
+          </div> : <div className="list">
+            {['NONE', 'PYRAGAS', 'LQR', 'SAC', 'HYBRID'].map(c => <Fragment key={c}>{pick(ctrl === c, () => setCtrl(c), NAMES[c], off(c))}
+              {c === 'SAC' && ctrl === 'SAC' && !at15 && <div className="sub">{['ROBUST', 'CLEAN'].map(v => <Fragment key={v}>{pick(variant === v, () => setVariant(v), v === 'CLEAN' ? 'trained without noise' : 'retrained on noise')}</Fragment>)}</div>}</Fragment>)}
+          </div>}
+          {(ctrl === 'PYRAGAS' || cmp.left === 'PYRAGAS' || cmp.right === 'PYRAGAS') && scrub('feedback gain', 'K', kp, setKp, { min: 0, max: 5, step: 0.05 })}
+          {offDist && <p className="note">The networks were trained at push limits 0.03 and 0.15 only.</p>}
+          {(ctrl === 'SAC' || ctrl === 'HYBRID') && ctrlWhy(ctrl) && mode !== 'COMPARE' && <p className="note">{NAMES[ctrl]}: {ctrlWhy(ctrl)}.</p>}
+          {!map && ctrl === 'HYBRID' && !ctrlWhy('HYBRID') && show.U && <p>Math takes over inside the oval and lets go outside the dashed one.</p>}
+        </section>
+
+        <section>
+          <h2>Settings {!same(params, DEFAULT) && <button className="text-btn" onClick={() => setParams(DEFAULT)}>Reset</button>}</h2>
+          <div className="params">
+            {par('friction', 'δ', 'd', { min: 0, max: 1, step: 0.005 })}
+            {par('table force', 'γ', 'g', { min: 0, max: 1, step: 0.001, digits: 3 })}
+            {par('stiffness', 'α', 'a', { min: -2, max: 2, step: 0.01 })}
+            {par('table speed', 'ω', 'w', { min: 0.5, max: 2, step: 0.001, digits: 3 })}
+            {par('stiffening', 'β', 'b', { min: 0.05, max: 2, step: 0.01 })}
+            {scrub('noise', 'σ', sigma, setSigma, { min: 0, max: 0.05, step: 0.0005, digits: 4 })}
+            {scrub('push limit', '', umax, setUmax, { min: 0, max: 0.25, step: 0.001, digits: 3 })}
+            <span className="dim">{(umax / Math.max(params.g, 1e-9) * 100).toFixed(0)}% of table force</span>
+          </div>
+          <p>Drag a number sideways, or click it to type.</p>
+        </section>
+
+        <section>
+          <h2>Target</h2>
+          <div className="target">
+            <select aria-label="Target path" value={orbit?.id || ''} onChange={ev => setTarget(ev.target.value)}>
+              {orbitsValid && orbits.list.map(o => <option key={o.id} value={o.id}>{o.id}</option>)}
+            </select>
+            {orbit && <span>multipliers {minus(mu[0])}, {minus(mu[1])}</span>}
+          </div>
+          {orbit && !orbit.pyragas_admissible && <p className="note">Delayed feedback cannot hold this path (odd-number limitation).</p>}
+          {!orbitsValid && <p className="note">{online ? (solving ? 'Solving for the repeating paths.' : 'No repeating paths found.') : 'Without the Python engine, targets exist only at the default settings.'}</p>}
+        </section>
+
+        <section>
+          <h2>Show</h2>
+          <div className="shows">
+            {[['U', 'repeating paths', 'Repeating paths, with the directions that lead in (solid) and out (dashed)'], ['G', 'uncontrolled copy', 'The same starts with no control'], ['F', 'push directions', 'Which way the controller would push at each point']].map(([t, label, tip]) =>
+              <button key={t} className="pick" title={`${tip}. Key: ${t}`} aria-pressed={show[t]} onClick={() => setShow(s => ({ ...s, [t]: !s[t] }))}>{label}</button>)}
+            <button className="pick" title="Where strips settle or scatter for every table force" aria-pressed={show.BIF} onClick={() => setShow(s => ({ ...s, BIF: !s.BIF }))}>bifurcation</button>
+          </div>
+          <p>{read.t.toFixed(1)} beats, {read.fps.toFixed(0)} frames a second. {online ? 'Python engine connected.' : 'Running without the Python engine.'} Keys: space pauses, R restarts.</p>
+        </section>
+
+        <section className="run">
+          <button className="solid" onClick={() => setPaused(p => !p)}>{paused ? 'Run' : 'Pause'}</button>
+          <button className="text-btn" onClick={exportPlate}>Save picture and data</button>
+        </section>
+      </aside>
     </div>
   )
 }

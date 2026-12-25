@@ -19,12 +19,17 @@ export default function Scrub({ label, value, min, max, step, digits = 2, onChan
     }
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up)
   }
+  const keys = e => {
+    const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]
+    if (d) { e.preventDefault(); onChange(+clamp(value + d * step * (e.shiftKey ? 10 : 1)).toFixed(6)) }
+    if (e.key === 'Enter') { e.preventDefault(); setEdit(String(value)) }
+  }
   const commit = () => { const v = parseFloat(edit); if (Number.isFinite(v)) onChange(+clamp(v).toFixed(6)); setEdit(null) }
   return (
     <label className="scrub">
       <span className="sym">{label}</span>
       {edit === null
-        ? <span className="num" onPointerDown={down}>{value.toFixed(digits)}</span>
+        ? <span className="num" role="spinbutton" tabIndex={0} aria-valuenow={value} aria-valuemin={min} aria-valuemax={max} onPointerDown={down} onKeyDown={keys}>{value.toFixed(digits).replace('-', '−')}</span>
         : <input autoFocus className="num" value={edit} onChange={e => setEdit(e.target.value)} onBlur={commit}
             onKeyDown={e => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEdit(null) }} />}
     </label>

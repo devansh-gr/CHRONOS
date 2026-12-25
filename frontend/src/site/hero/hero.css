@@ -1,0 +1,35 @@
+.hero { position: relative; display: flex; flex-direction: column; height: 100svh; min-height: 640px; margin-top: 0; max-width: none; font-size: var(--body); padding: 40px max(var(--edge), calc((100vw - 1440px) / 2 + var(--edge))) 0; }
+.hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.hero > :not(canvas) { position: relative; }
+.hero-head p { max-width: none; margin-top: 12px; color: var(--soft); }
+.hero-sides { display: flex; justify-content: space-between; margin-top: 28px; pointer-events: none; }
+.hero-side { display: flex; flex-direction: column; align-items: flex-start; }
+.hero-right { align-items: flex-end; }
+.hero-names { display: flex; gap: 20px; font-size: var(--side); line-height: 44px; font-weight: 500; }
+.hero-names button { font-weight: 500; line-height: 44px; min-width: 44px; color: var(--soft); pointer-events: auto; white-space: nowrap; }
+.hero-names button[aria-pressed=true] { color: var(--ink); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
+.hero-cap { font-size: var(--body); margin-top: 6px; }
+.hero > .hero-paper { position: absolute; top: var(--now); bottom: 0; left: var(--pl); width: var(--pw); overflow: hidden; pointer-events: none; font-size: var(--label); line-height: 1; color: var(--magnet); }
+.hero > .hero-paper-r { left: var(--pr); }
+.hero-paper span { position: absolute; left: 10px; top: 0; border-left: 1px solid var(--magnet); white-space: nowrap; }
+.hero-paper i { display: block; font-style: normal; background: var(--paper); padding: 5px 8px 6px; }
+.hero > .hero-act { position: absolute; top: min(var(--now) + 62px, 100% - 108px); left: 50%; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.hero-act .solid { min-width: 172px; }
+.hero-act .solid[aria-disabled=true] { background: none; color: var(--soft); box-shadow: inset 0 0 0 1px var(--hair); cursor: default; }
+.hero > .hero-same { position: absolute; top: calc(var(--now) - 32px); left: 50%; translate: -50% 0; width: calc(var(--mid) - 24px); text-align: center; font-size: 20px; font-weight: 600; line-height: 24px; pointer-events: none; }
+.hero-kicks { position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 0; width: calc(var(--mid) - 24px); text-align: center; font-size: var(--label); line-height: 20px; color: var(--soft); pointer-events: none; }
+.hero-error { margin-top: 48px; }
+
+@media (max-width: 1199px) { .hero { --pct: 64px; --side: 18px; --body: 18px; --edge: 32px; } .hero-names { gap: 12px; } }
+@media (max-width: 759px) {
+  .hero { --pct: 56px; --edge: 20px; min-height: 760px; padding-top: 18px; }
+  .hero-head p { font-size: 16px; line-height: 1.35; margin-top: 8px; }
+  .hero-sides { margin-top: 6px; }
+  .hero-side { width: calc(50% + var(--edge) - 12px); }
+  .hero-names { gap: 12px; }
+  .hero-cap { font-size: var(--label); margin-top: 2px; }
+  .hero > .hero-act { position: sticky; top: auto; bottom: 0; left: auto; translate: none; margin: auto calc(-1 * var(--edge)) 0; padding: 12px var(--edge) 16px; flex-direction: row; gap: 20px; background: var(--ground); }
+  .hero-act .solid { flex: 1; min-height: 56px; }
+  .hero > .hero-same { top: calc(var(--now) - 28px); left: 12px; translate: none; width: auto; font-size: 16px; text-align: left; }
+  .hero-kicks { bottom: 100%; left: 0; translate: none; width: 100%; padding: 4px 0; background: var(--ground); }
+}
