@@ -15,6 +15,7 @@ export default function Hero({ preset }) {
   const [shaking, setShaking] = useState(false)
   const [paused, setPaused] = useState(false)
   const [error, setError] = useState(false)
+  const [stack, setStack] = useState(false)
 
   useEffect(() => {
     let L
@@ -27,11 +28,13 @@ export default function Hero({ preset }) {
       if (p === 'chaos') { L.setControllers('none', 'none'); L.track = 0 } else { L.setControllers(E.left, 'hybrid'); L.track = 1 }
       L.rate = p === 'ready' ? RUN : GATHER
     }
-    E.restart = c => { E.shake(false); E.phase = ''; go('chaos'); L.seed(c) }
+    E.start = START
+    E.restart = c => { E.start = c; E.shake(false); E.phase = ''; go('chaos'); L.seed(c) }
     E.drop = c => { E.shake(false); E.phase = ''; go('gather'); L.seed(c, 0.06, false) }
     E.shake = on => { E.hold = on; L.setNoise(on ? SHAKE : 0); setShaking(on) }
-    E.setLeft = id => { E.left = id; if (E.phase !== 'chaos') L.setController(0, id) }
+    E.setLeft = id => { if (id !== E.left) { E.left = id; E.touched = true; E.restart(E.start) } }   // both sides start over, so no score carries across
     go('chaos')
+    if (still) { go('gather'); L.skip(20); go('ready'); E.touched = true; setPaused(true) }          // reduced motion: a still picture until asked
     let raf, last = 0, n = 0
     const loop = now => {
       raf = requestAnimationFrame(loop)
@@ -58,15 +61,18 @@ export default function Hero({ preset }) {
       })
     }
     raf = requestAnimationFrame(loop)
-    const ro = new ResizeObserver(() => L.resize()); ro.observe(canvas.current)
+    const lost = () => { cancelAnimationFrame(raf); setError(true) }
+    canvas.current.addEventListener('webglcontextlost', lost)
+    const ro = new ResizeObserver(() => { L.resize(); setStack(L.stack) }); ro.observe(canvas.current)
     const io = new IntersectionObserver(([x]) => { E.visible = x.isIntersecting; if (!E.visible) E.shake(false) }); io.observe(root.current)
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); L.destroy(); eng.current = null }
+    const cv = canvas.current
+    return () => { cancelAnimationFrame(raf); cv.removeEventListener('webglcontextlost', lost); ro.disconnect(); io.disconnect(); L.destroy(); eng.current = null }
   }, [preset])
 
   useEffect(() => { eng.current?.setLeft(left) }, [left])
   useEffect(() => { const E = eng.current; if (E) { E.paused = paused; E.L.paused = paused } }, [paused])
 
-  const press = on => { const E = eng.current; if (!E || E.phase !== 'ready' && on) return; E.touched = true; if (on) setPaused(false); E.shake(on) }
+  const press = on => { const E = eng.current; if (!E || (on ? E.phase !== 'ready' : !E.hold)) return; E.touched = true; if (on) setPaused(false); E.shake(on) }
   useEffect(() => {
     const up = () => { if (eng.current?.touched && eng.current.hold) press(false) }
     window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up); window.addEventListener('blur', up)
@@ -85,13 +91,13 @@ export default function Hero({ preset }) {
   }
   const again = () => { const S = preset.attractor_section_phase0; setPaused(false); eng.current?.restart(S[Math.floor(Math.random() * S.length)]) }
 
-  return <section className={`hero2 is-${phase}${shaking ? ' is-shaking' : ''}`} ref={root} aria-label="Live demo">
+  return <section className={`hero2 is-${phase}${stack ? ' is-stack' : ''}${shaking ? ' is-shaking' : ''}`} ref={root} aria-label="Live demo">
     <div className="h-wrap" ref={wrap}>
       <canvas ref={canvas} role="img" onPointerDown={onDown} onPointerUp={onUp} onPointerCancel={() => { down.current = null }}
         aria-label="Two copies of the same swarm of 65,536 simulated states. Left, one controller. Right, AI plus math. Each tries to gather the swarm onto one track." />
     </div>
     <h1>Can AI tame chaos?</h1>
-    {error ? <p className="h-error">The live demo needs WebGL2 with float render targets, which this browser or GPU doesn't offer. Everything below still works.</p> : <>
+    {error ? <p className="h-error">The live demo can't run on this browser or GPU right now. Everything below still works.</p> : <>
       <div className="h-side a">
         <b ref={nums[0]}>0%</b><small>on track</small>
         <div className="h-pick" role="group" aria-label="Left controller">
@@ -100,7 +106,8 @@ export default function Hero({ preset }) {
       </div>
       <div className="h-side b"><b ref={nums[1]}>0%</b><small>on track</small><p>AI + Math</p></div>
       <div className="h-foot">
-        <button className="h-shake" aria-pressed={shaking} disabled={phase !== 'ready'} onPointerDown={e => { if (e.button === 0) press(true) }} onKeyDown={key(true)} onKeyUp={key(false)} onContextMenu={e => e.preventDefault()}>
+        <button className="h-shake" aria-pressed={shaking} disabled={phase !== 'ready'} onPointerDown={e => { if (e.button === 0) press(true) }} onKeyDown={key(true)} onKeyUp={key(false)} onBlur={() => press(false)}
+            onClick={e => { if (e.detail === 0) press(!shaking) }} onContextMenu={e => e.preventDefault()}>
           <span>{shaking ? 'Shaking' : 'Hold to shake'}</span>
         </button>
         <div className="h-mini">

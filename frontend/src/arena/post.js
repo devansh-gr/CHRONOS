@@ -4,7 +4,7 @@ import { QUAD_VS } from '../lab/gl/shaders.js'
 const LEVELS = 6
 
 const HEAD = `#version 300 es
-precision highp float;
+precision highp float; precision highp sampler2D;
 uniform sampler2D uTex;
 uniform vec2 uPx;      // one source texel in uv
 in vec2 vUv;

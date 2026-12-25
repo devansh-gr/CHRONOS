@@ -213,32 +213,42 @@ export class Landscape {
     this.cams = this.rects.map(r => { const a = r[2] / r[3]; const c = camera(a, this.tilt, 3.05 * Math.max(1, 1.16 / a))
       for (let i = 0; i < 4; i++) c.vp[i * 4 + 1] -= (stack ? 0.16 : 0.13) * c.vp[i * 4 + 3]   // leave room for the numbers above
       return { ...c, inv: invert(c.vp) } })
-    this.clearTrails()
+    this.clearTrails(); this.stale = true
   }
   clearTrails() { const gl = this.gl; if (!this.trail) return; gl.bindFramebuffer(gl.FRAMEBUFFER, this.trail.fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null) }
+
+  quad() { this.gl.bindVertexArray(this.engine.quad); this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, 4) }
+  splat(boost) {   // fade the trails, then add both swarms at their current states
+    const gl = this.gl, E = this.engine, P = this.P
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.trail.fbo); gl.viewport(0, 0, this.w, this.h)
+    gl.enable(gl.BLEND); gl.useProgram(P.fade.p); gl.blendColor(0.88, 0.88, 0.88, 1); gl.blendFunc(gl.ZERO, gl.CONSTANT_COLOR); this.quad()
+    gl.blendFunc(gl.ONE, gl.ONE); gl.bindVertexArray(E.pointsVao)
+    this.rects.forEach((r, s) => {
+      const e = E.ens[s]; gl.viewport(...r)
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, e.tex[1 - e.cur]); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, e.tex[e.cur])
+      for (const [Q, gain, mode, m] of [[P.line, 0.075, gl.LINES, 2 * COUNT], [P.head, 0.013, gl.POINTS, COUNT]]) {
+        gl.useProgram(Q.p); gl.uniform1i(Q.u.uCur, 0); gl.uniform1i(Q.u.uPrev, 1); gl.uniformMatrix4fv(Q.u.uVP, false, this.cams[s].vp)
+        gl.uniform2f(Q.u.uRes, r[2], r[3]); gl.uniform1f(Q.u.uPx, 3 * this.px); gl.uniform1f(Q.u.uGain, gain * boost); gl.drawArrays(mode, 0, m)
+      }
+    })
+    gl.disable(gl.BLEND)
+  }
+  // Jump ahead without drawing.
+  skip(periods) { this.engine.advance(Math.round(periods * STEPS / PER_DRAW), [0, 1]); this.stale = true }
 
   frame(now) {
     const gl = this.gl, E = this.engine, P = this.P
     const dt = this.last === null ? 0 : Math.min(0.1, Math.max(0, (now - this.last) / 1000)); this.last = now
     if (!this.paused) { this.acc += dt * this.rate * STEPS / PER_DRAW; this.time += dt }
     const n = Math.floor(this.acc); this.acc -= n
-    const quad = () => { gl.bindVertexArray(E.quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4) }
+    const quad = () => this.quad()
     for (let i = 0; i < n; i++) {
       E.advance(1, [0, 1])
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.trail.fbo); gl.viewport(0, 0, this.w, this.h)
-      gl.enable(gl.BLEND); gl.useProgram(P.fade.p); gl.blendColor(0.88, 0.88, 0.88, 1); gl.blendFunc(gl.ZERO, gl.CONSTANT_COLOR); quad()
-      gl.blendFunc(gl.ONE, gl.ONE); gl.bindVertexArray(E.pointsVao)
-      this.rects.forEach((r, s) => {
-        const e = E.ens[s]; gl.viewport(...r)
-        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, e.tex[1 - e.cur]); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, e.tex[e.cur])
-        for (const [Q, gain, mode, m] of [[P.line, 0.075, gl.LINES, 2 * COUNT], [P.head, 0.013, gl.POINTS, COUNT]]) {
-          gl.useProgram(Q.p); gl.uniform1i(Q.u.uCur, 0); gl.uniform1i(Q.u.uPrev, 1); gl.uniformMatrix4fv(Q.u.uVP, false, this.cams[s].vp)
-          gl.uniform2f(Q.u.uRes, r[2], r[3]); gl.uniform1f(Q.u.uPx, 3 * this.px); gl.uniform1f(Q.u.uGain, gain); gl.drawArrays(mode, 0, m)
-        }
-      })
-      gl.disable(gl.BLEND)
+      this.splat(1)
     }
-    if (n) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.trail.tex); gl.generateMipmap(gl.TEXTURE_2D) }
+    if (!n && this.stale) this.splat(5)                 // paused: a resize wiped the picture, so draw the swarm once
+    if (n || this.stale) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.trail.tex); gl.generateMipmap(gl.TEXTURE_2D) }
+    this.stale = false
     this.t = (E.k - E.ens[0].kSeed) / STEPS
     this.readStats(now)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.fbo); gl.viewport(0, 0, this.w, this.h)

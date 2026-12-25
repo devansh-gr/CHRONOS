@@ -69,7 +69,9 @@ export default function HandOff({ preset }) {
     }
     const drop = e => {   // the ball that has been running longest moves to the pointer
       const r = c.getBoundingClientRect(), x = ((e.clientX - r.left) * d - W / 2) / U, v = (H / 2 - (e.clientY - r.top) * d) / U
-      put(age.indexOf(Math.max(...age)), [x, v]); draw()
+      put(age.indexOf(Math.max(...age)), [x, v])
+      if (still) for (let n = 0; n < 3 * N; n++) step()   // reduced motion: jump to where it ends up
+      draw()
     }
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     for (let n = 0; n < 4 * N; n++) step()   // arrive mid-story, with trails

@@ -34,12 +34,19 @@
 .h-mini button { min-height: 44px; padding: 0 14px; font-size: 15px; }
 .h-error { position: absolute; top: 50%; left: 50%; width: min(440px, 84vw); transform: translate(-50%, -50%); font-size: 17px; line-height: 1.5; text-align: center; }
 
-@media (max-aspect-ratio: 9/10) {   /* phones: one above the other, matching the canvas */
-  .hero2 h1 { top: 14px; font-size: 21px; }
-  .h-side { width: auto; top: 52px; text-align: left; }
-  .h-side.a, .h-side.b { left: 18px; right: auto; }
-  .h-side.b { top: calc(50% - 85px + 6px); }
-  .h-side b { font-size: 60px; }
-  .hero2 .h-shake { width: 104px; height: 104px; font-size: 16px; padding: 12px; }
+/* phones: one above the other, matching the canvas */
+.hero2.is-stack h1 { top: 14px; font-size: 21px; }
+.is-stack .h-side { width: auto; top: 52px; text-align: left; }
+.is-stack .h-side.a, .is-stack .h-side.b { left: 18px; right: auto; }
+.is-stack .h-side.b { top: calc(50% - 85px + 6px); }
+.is-stack .h-side b { font-size: 60px; }
+.hero2.is-stack .h-shake { width: 104px; height: 104px; font-size: 16px; padding: 12px; }
+@media (max-height: 600px) {
+  .hero2 { min-height: 340px; }
+  .hero2:not(.is-stack) h1 { top: 10px; font-size: 18px; }
+  .hero2:not(.is-stack) .h-side { top: 34px; }
+  .hero2:not(.is-stack) .h-side b { font-size: 48px; }
+  .hero2 .h-shake { width: 84px; height: 84px; font-size: 14px; padding: 8px; }
+  .h-foot { bottom: 4px; gap: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .hero2 .h-shake { animation: none; } }

@@ -7,7 +7,7 @@ out vec2 vUv;
 void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`
 
 export const STEP_FS = `#version 300 es
-precision highp float; precision highp int; precision highp sampler2DArray;
+precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DArray;
 uniform sampler2D uState;
 uniform sampler2D uOrbit;        // L x 1: (x*, v*, k1, k2)
 uniform sampler2DArray uHist;    // previous delay window, 4 steps per texel
@@ -173,7 +173,7 @@ float hair(float q, float step_) {
 }`
 
 export const COMPOSITE_FS = `#version 300 es
-precision highp float;
+precision highp float; precision highp sampler2D;
 uniform sampler2D uAcc;
 uniform vec4 uView;           // as POINTS_VS
 uniform vec2 uRes;
