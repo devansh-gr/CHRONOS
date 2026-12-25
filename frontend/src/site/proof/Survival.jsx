@@ -55,7 +55,7 @@ export default function Survival() {
   return <div className="proof-survival">
     <div className="proof-ask">
       <h2>Did we pick a shake that suits us?</h2>
-      <p>Judge for yourself. We shook settled strips in {NI * NB} ways, from gentle to violent. At noise 0.002 all three hold. At 0.03 all three let go within a few beats. In between, AI alone always keeps the fewest.</p>
+      <p>We shook settled strips in {NI * NB} ways. At noise 0.002 all three hold. At 0.03 all three let go within a few beats. In between, AI alone always keeps the fewest.</p>
     </div>
     <figure>
       <div className="proof-scale" aria-hidden="true"><span>Strips still on target</span><span>0%</span><i /><span>100%</span></div>
