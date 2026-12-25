@@ -3,7 +3,7 @@
 import { Engine, COUNT, STEPS, PER_DRAW } from '../../lab/gl/engine.js'
 
 // Grey per tenfold of density, and the density where that scale begins. Reaches full ink at 0.66, about the densest 1% of the inked area.
-const TONE = [1.5, 0.18]
+const TONE = [1.5, 0.18], TONE_DARK = [1.45, 0.24]     // pale ink on dark looks heavier, so it is laid thinner: full at 0.93, the densest 0.2%
 const HEAD = '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n'
 function program(gl, vs, fs) {
   const p = gl.createProgram(), L = {}
@@ -37,16 +37,26 @@ void main() { float d = texelFetch(uInk, ivec2(gl_FragCoord.xy), 0).r * uTone.z;
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
 
 export class Ink {
-  constructor(canvas, preset, colours) {
+  constructor(canvas, preset, colours, dark) {
     const E = this.E = new Engine(canvas), gl = this.gl = E.gl, p = preset.params
     E.params = { d: p.d, a: p.a, b: p.b, g: p.g, w: p.w }; E.umax = 0; E.sigma = 0
-    this.speck = program(gl, SPECK, 'out vec4 o; void main() { o = vec4(1.0); }'); this.print = program(gl, QUAD, PRINT)
-    this.vao = gl.createVertexArray(); this.fbo = gl.createFramebuffer(); this.colours = colours.map(rgb)
+    this.vao = gl.createVertexArray(); this.fbo = gl.createFramebuffer(); this.colours = colours.map(rgb); this.left = 60 * STEPS / PER_DRAW
+    this.blank()
     this.format = gl.getExtension('EXT_float_blend') ? gl.R32F : gl.R16F   // 16 bit counts stop at 2,048, which is already black
-    this.seed = 0
-    E.seedAttractor(60)
-    gl.deleteTexture(E.acc)          // the engine's own full-size buffer, not used here
-    this.starts = E.read(E.ens[0])   // x, v, _, _ of every strip at the start of a beat
+    this.seed = 0; this.tone = dark ? TONE_DARK : TONE
+  }
+  blank() { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(...this.colours[0], 1); gl.clear(gl.COLOR_BUFFER_BIT) }
+  // The slow start, one small piece per call so that no frame runs late: programs, scattered strips, then 60 beats for them to become chaotic. True when done.
+  prepare() {
+    const { gl, E } = this
+    if (!this.speck) { this.speck = program(gl, SPECK, 'out vec4 o; void main() { o = vec4(1.0); }'); return false }
+    if (!this.print) {
+      this.print = program(gl, QUAD, PRINT); let s = 777; const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296
+      E.seed(() => [-1.5 + 3 * rnd(), -1 + 2 * rnd()], false); gl.deleteTexture(E.acc)   // the engine's own full-size buffer, not used here
+      return false
+    }
+    if (this.left > 0) { E.advance(160, [0]); this.left -= 160 }
+    return this.left <= 0
   }
   // map: device pixels, y up: [x of 0, y of 0, pixels per unit position, pixels per unit speed]
   size(w, h, map) {
@@ -56,11 +66,13 @@ export class Ink {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex, 0)
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    Object.assign(this, { beats: 0, specks: 0, owed: 0, first: 0, f: 1 }); this.E.alignToPeriod(); this.E.ens[0].upload(this.starts)
+    Object.assign(this, { beats: 0, specks: 0, owed: 0, first: 0, f: 1 }); this.blank()
   }
-  // Let the swarm move on by `beats`, laying specks at an even rate: about 32 per pixel of the picture per beat, at any size.
+  // Specks per beat: 10 a pixel for the first, so that there is a picture at once, then 32. Every beat is laid whole, so the mix does not change the greys.
+  get perBeat() { return (this.beats < 1 ? 10 : 32) * this.w * this.h }
+  // Let the swarm move on by `beats`, laying specks at an even rate.
   run(beats) {
-    const E = this.E, whole = STEPS / PER_DRAW, rate = 32 * this.w * this.h / whole; let left = beats * whole
+    const E = this.E, whole = STEPS / PER_DRAW, rate = this.perBeat / whole; let left = beats * whole
     while (left > 1e-9) {
       if (this.f > 1 - 1e-9) { E.advance(1, [0]); this.f = 0 }
       const part = Math.min(left, 1 - this.f), n = Math.floor(this.owed += part * rate); this.owed -= n
@@ -85,7 +97,7 @@ export class Ink {
     gl.useProgram(this.print.p); gl.bindVertexArray(this.vao); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.w, this.h)
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.uniform1i(L.uInk, 0)
     gl.uniform3fv(L.uGround, this.colours[0]); gl.uniform3fv(L.uBlack, this.colours[1])
-    gl.uniform3f(L.uTone, ...TONE, this.map[2] * this.map[3] * Math.min(1, this.beats) / Math.max(1, this.specks))
+    gl.uniform3f(L.uTone, ...this.tone, this.map[2] * this.map[3] * Math.min(1, this.beats) / Math.max(1, this.specks))
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
   destroy() { this.gl.getExtension('WEBGL_lose_context')?.loseContext() }
