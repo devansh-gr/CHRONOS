@@ -171,17 +171,24 @@ export class Engine {
     this.hybTex = tex(gl, L, 2, [gl.RGBA32F, gl.RGBA, gl.FLOAT], data)
   }
 
-  // Packs exported actor weights for the shader's vec4 uniforms (cached on the weights object).
+  // Packs exported actor weights into the texel layout the shader reads (cached on the weights object).
   pack(w) {
     if (!w) return null
     if (w._packed) return w._packed
-    const W1 = new Float32Array(64 * 4), W2 = new Float32Array(256 * 4), W3 = new Float32Array(32)
+    const d = new Float32Array(345 * 4), W1 = d.subarray(0, 256), W2 = d.subarray(288, 1312), W3 = d.subarray(1344, 1376)
     for (let n = 0; n < 32; n++) {
       for (let i = 0; i < 6; i++) W1[n * 8 + i] = w.W1[n][i]
       for (let i = 0; i < 32; i++) W2[n * 32 + i] = w.W2[n][i]
       W3[n] = w.W3[0][n]
     }
-    return (w._packed = { W1, W2, W3, B1: new Float32Array(w.b1), B2: new Float32Array(w.b2), B3: w.b3[0] })
+    d.set(w.b1, 256); d.set(w.b2, 1312); d[1376] = w.b3[0]
+    return (w._packed = d)
+  }
+
+  netTex(d) {
+    const gl = this.gl, m = (this.nets ||= new Map())
+    if (!m.has(d)) m.set(d, tex(gl, 345, 1, [gl.RGBA32F, gl.RGBA, gl.FLOAT], d))
+    return m.get(d)
   }
 
   // Seeds: Float32Array RGBA per state (x, v, 0, id), uploaded into both ensembles.
@@ -256,7 +263,7 @@ export class Engine {
     gl.uniform1f(L.uKp_gain, this.kp); gl.uniform1f(L.uTol, TOL)
     let loaded = null
     if (this.hybrid) { gl.uniform1f(L.uR2in, this.hybrid.r ** 2); gl.uniform1f(L.uR2out, this.hybrid.r_exit ** 2) }
-    gl.uniform1i(L.uHyb, 3)
+    gl.uniform1i(L.uHyb, 3); gl.uniform1i(L.uNet, 4)
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.hybTex)
     const Lo = this.orbit ? this.orbit.samples.length : STEPS
     gl.uniform1i(L.uL, Lo)
@@ -273,9 +280,7 @@ export class Engine {
         if ((mode === MODES.SAC || mode === MODES.HYBRID) && !e.policy) mode = MODES.NONE
         if (mode === MODES.HYBRID && !this.hybTex) mode = MODES.NONE
         if ((mode === MODES.SAC || mode === MODES.HYBRID) && loaded !== e.policy) {
-          const q = e.policy
-          gl.uniform4fv(L.uW1, q.W1); gl.uniform4fv(L.uW2, q.W2); gl.uniform4fv(L.uW3, q.W3)
-          gl.uniform4fv(L.uB1, q.B1); gl.uniform4fv(L.uB2, q.B2); gl.uniform1f(L.uB3, q.B3)
+          gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.netTex(e.policy))
           loaded = e.policy
         }
         gl.uniform1i(L.uMode, mode)

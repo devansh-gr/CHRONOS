@@ -1,0 +1,52 @@
+<!doctype html><body><canvas id="c" style="width:64px;height:64px"></canvas><script type="module">
+import { Engine, MODES, COUNT, STEPS, PER_DRAW } from '/src/lab/gl/engine.js'
+const HOLD = 5 * STEPS
+const P = await (await fetch('/preset_default.json')).json(), X = await (await fetch('/harness/physics_ics.json')).json()
+const E = new Engine(document.getElementById('c')), o = P.orbits.find(o => o.id === 'P1-C')
+const hb = P.hybrid.by_u_max['0.03'], tb = P.hybrid.tables[String(hb.R)]
+E.umax = 0.03; E.setHybrid({ K: tb.K, P: tb.P, r: hb.r, r_exit: hb.r_exit })
+const hero = o.lqr_K, clean = E.pack(P.sac_policies['SAC_CLEAN_0.03']), robust = E.pack(P.sac_policies['SAC_ROBUST_0.03'])
+const C = { LQR: [MODES.LQR, null], SAC_CLEAN: [MODES.SAC, clean], SAC_ROBUST: [MODES.SAC, robust], HYBRID: [MODES.HYBRID, clean] }
+const setK = K => E.setOrbit({ ...o, lqr_K: K })
+const setCtl = (i, c) => { E.ens[i].mode = C[c][0]; E.ens[i].policy = C[c][1] }
+const tick = () => new Promise(r => { const m = new MessageChannel(); m.port1.onmessage = r; m.port2.postMessage(0) })
+async function run(T, which = [0, 1]) { for (let i = 0; i < T * 2; i++) { E.advance(16, which); if (i % 2) { E.gl.finish(); await tick() } } }
+const lock = () => E.stats(HOLD)
+function seedArr(d) { E.ens[0].upload(d); E.ens[1].upload(d) }
+function q(e, idx) { // |e| quantiles
+  const d = E.read(e), s = o.samples[E.k % 256], a = new Float64Array(COUNT); let lk = 0, now = 0
+  for (let i = 0; i < COUNT; i++) { a[i] = Math.hypot(d[4*i] - s[0], d[4*i+1] - s[1]); if (a[i] < .05) now++; if (d[4*i+2] >= HOLD) lk++ }
+  a.sort(); const r = { locked: lk / COUNT, inside_now: now / COUNT }
+  for (const p of [5,10,25,50,75,90,95]) r['p' + p] = +a[Math.floor(p / 100 * COUNT)].toFixed(4); return r }
+const R = window.R = { attractor: {}, ics: {}, drops: {}, def: {}, quant: {} }
+const log = m => { document.title = m }
+window.go = (async () => {
+  const t0 = performance.now()
+  // fresh attractor states, 200 T transient, phase 0
+  setK(hero); E.sigma = 0; E.alignToPeriod(); E.seedAttractor(200)
+  const att = E.read(E.ens[0]); for (let i = 0; i < COUNT; i++) { att[4*i+2] = 0; att[4*i+3] = 0 }
+  const tile = new Float32Array(4 * COUNT); for (let i = 0; i < COUNT; i++) { const s = X.ics[i % 1000]; tile[4*i] = s[0]; tile[4*i+1] = s[1] }
+  for (const [name, d] of [['attractor', att], ['ics', tile]]) for (const s of [0, .01, .02]) {
+    const row = R[name][s] = {}
+    for (const pair of [['LQR', 'HYBRID'], ['SAC_CLEAN', 'SAC_ROBUST']]) {
+      setK(X.K[s === .02 ? '0.1' : '10.0']); E.sigma = s; E.alignToPeriod(); seedArr(d); pair.forEach((c, i) => setCtl(i, c)); await run(25)
+      const L = lock(); pair.forEach((c, i) => { row[c] = L[i] })
+    }
+    setK(hero); E.alignToPeriod(); seedArr(d); setCtl(0, 'LQR'); await run(25, [0]); row.LQR_HERO_K = lock()[0]
+    log(name + s)
+  }
+  setK(hero)
+  // drops: centres by mulberry32(20261224)
+  let a = 20261224; const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+  const S = P.attractor_section_phase0, cs = R.centres = Array.from({ length: 12 }, () => S[Math.floor(rnd() * S.length)])
+  for (const s of [0, .01]) { const row = R.drops[s] = { LQR: [], SAC_CLEAN: [], HYBRID: [] }
+    for (const c of cs) {
+      E.sigma = s; E.alignToPeriod(); setCtl(0, 'LQR'); setCtl(1, 'HYBRID'); E.seedDroplet(c[0], c[1], .03); await run(24); let L = lock(); row.LQR.push(L[0]); row.HYBRID.push(L[1])
+      E.alignToPeriod(); setCtl(0, 'SAC_CLEAN'); E.seedDroplet(c[0], c[1], .03); await run(24, [0]); row.SAC_CLEAN.push(lock()[0]); log('drop' + s) } }
+  for (const s of [0, .01]) { const row = R.def[s] = {}
+    for (const pair of [['LQR', 'HYBRID'], ['SAC_CLEAN', 'SAC_ROBUST']]) {
+      E.sigma = s; E.alignToPeriod(); pair.forEach((c, i) => { setCtl(i, c); row[c] = {} }); E.seedDroplet(-.517, .466, .03)
+      let t = 0; for (const T of [8, 16, 20, 24, 32]) { await run(T - t); t = T; if (T === 20) { if (s) pair.forEach((c, i) => { R.quant[c] = q(E.ens[i]) }) } else { const L = lock(); pair.forEach((c, i) => { row[c][T + 'T'] = L[i] }) } } } }
+  R.seconds = (performance.now() - t0) / 1000; R.glerr = E.gl.getError(); log('done'); return JSON.stringify(R)
+})()
+</script></body>

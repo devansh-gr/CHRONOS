@@ -21,7 +21,8 @@ uniform sampler2D uHyb;          // L x 2: row 0 (k1, k2, P11, P12), row 1 (P22)
 uniform float uR2in, uR2out;
 uniform bool uHistReady;
 uniform float uD, uA, uB, uG, uOmega, uH, uUmax, uSigma, uKp_gain, uTol;
-uniform vec4 uW1[64]; uniform vec4 uB1[8]; uniform vec4 uW2[256]; uniform vec4 uB2[8]; uniform vec4 uW3[8]; uniform float uB3;
+uniform sampler2D uNet;          // actor weights, 345 x 1: W1 (64), b1 (8), W2 (256), b2 (8), W3 (8), b3. A texture, since phones may allow only 224 uniform vectors
+vec4 net(int i) { return texelFetch(uNet, ivec2(i, 0), 0); }
 layout(location = 0) out vec4 oState;
 layout(location = 1) out vec4 oHist0;
 layout(location = 2) out vec4 oHist1;
@@ -51,9 +52,9 @@ float policy(vec4 o0, vec2 o1) {
     vec4 z;
     for (int c = 0; c < 4; c++) {
       int r = (j * 4 + c) * 2;
-      z[c] = dot(uW1[r], o0) + dot(uW1[r + 1].xy, o1);
+      z[c] = dot(net(r), o0) + dot(net(r + 1).xy, o1);
     }
-    z += uB1[j];
+    z += net(64 + j);
     h1[j] = vec4(tanh_(z.x), tanh_(z.y), tanh_(z.z), tanh_(z.w));
   }
   vec4 h2[8];
@@ -62,14 +63,14 @@ float policy(vec4 o0, vec2 o1) {
     for (int c = 0; c < 4; c++) {
       int r = (j * 4 + c) * 8;
       float s = 0.0;
-      for (int k = 0; k < 8; k++) s += dot(uW2[r + k], h1[k]);
+      for (int k = 0; k < 8; k++) s += dot(net(72 + r + k), h1[k]);
       z[c] = s;
     }
-    z += uB2[j];
+    z += net(328 + j);
     h2[j] = vec4(tanh_(z.x), tanh_(z.y), tanh_(z.z), tanh_(z.w));
   }
-  float s = uB3;
-  for (int k = 0; k < 8; k++) s += dot(uW3[k], h2[k]);
+  float s = net(344).x;
+  for (int k = 0; k < 8; k++) s += dot(net(336 + k), h2[k]);
   return uUmax * tanh_(s);
 }
 

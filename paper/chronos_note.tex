@@ -1,0 +1,232 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.8in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,amsmath,amssymb,booktabs,caption,pgfplots,xcolor}
+\usepackage[hidelinks]{hyperref}
+\pgfplotsset{compat=1.17}
+\usepgfplotslibrary{groupplots}
+\captionsetup{font=small,labelfont=bf,skip=5pt}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{9pt plus 2pt}{4pt}\titlespacing*{\subsection}{0pt}{7pt plus 2pt}{3pt}\titlespacing*{\paragraph}{0pt}{4pt}{0.8em}
+\titleformat*{\section}{\large\bfseries}\titleformat*{\subsection}{\normalsize\bfseries}
+\setlength{\textfloatsep}{12pt plus 2pt}\setlength{\floatsep}{9pt plus 2pt}
+\definecolor{chyb}{HTML}{00795A}\definecolor{csac}{HTML}{C8511B}\definecolor{crob}{HTML}{A67C00}
+\definecolor{clqr}{HTML}{2B4C9B}\definecolor{cpyr}{HTML}{8A8A8A}
+\input{gen/numbers.tex}
+\newcommand{\pc}{\,\%}
+\makeatletter\newcommand{\tabinput}[1]{\@@input #1 }\makeatother
+\newcommand{\umax}{u_{\max}}
+\newcommand{\Phat}{\widehat{P}}
+\title{\bfseries Combining a learned targeting policy with periodic LQR\\ to stabilise an unstable orbit of a chaotic oscillator}
+\author{Devansh Gaur}
+\date{December 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+\noindent
+Stabilisation of an unstable periodic orbit embedded in a chaotic attractor requires two capabilities: transport of the state to the neighbourhood of the orbit, and rejection of disturbances once it has arrived. This note compares delayed feedback, periodic linear-quadratic regulation (LQR), a Soft Actor-Critic (SAC) policy, and a hybrid of the last two on the forced double-well Duffing oscillator, with the control force limited to 6\pc{} of the forcing amplitude. The hybrid applies the learned policy outside an ellipsoid defined by the periodic Riccati solution and LQR inside it, without retraining. Over 1000 initial states and a horizon of 25 forcing periods, the hybrid captured \capHybZero\pc{} of states without noise, compared with \capSacZero\pc{} for SAC and \capLqrZero\pc{} for LQR. Under process noise of intensity 0.01 the hybrid captured \capHybOne\pc{}, whereas SAC fell to \capSacOne\pc{} and LQR captured \capLqrOne\pc{}. The advantage over SAC in the noise-free case lies within the statistical uncertainty; the advantage under noise does not. The study is restricted to one low-dimensional plant with a known model, full state measurement and one training seed per policy.
+\end{abstract}
+
+\section{Introduction}
+A chaotic attractor typically contains many unstable periodic orbits. Ott, Grebogi and Yorke showed that such an orbit can be stabilised by small parameter perturbations \cite{ogy}, and Pyragas introduced a continuous delayed feedback that does not use a model of the orbit \cite{pyragas}. Reinforcement learning was applied to chaos control and targeting by Gadaleta and Dangelmayr \cite{gadaleta}, and deep Q-learning by Ikemoto and Ushio \cite{ikemoto}. When the admissible force is small, a linear controller saturates over most of the attractor and must wait for the trajectory to approach the orbit. A learned nonlinear policy can shorten that wait, but it carries no local guarantee of disturbance rejection.
+
+This note quantifies both effects on one plant and tests a simple combination of the two controllers. The contribution is a controlled comparison in which every controller received the same integrator, initial states, force limit and noise model, together with a switching rule derived from the Riccati solution.
+
+\section{System and target orbit}
+The plant is the forced double-well Duffing oscillator, a standard example of a driven system with a strange attractor \cite{holmes},
+\begin{equation}
+\dot x = v,\qquad \dot v = -\delta v-\alpha x-\beta x^3+\gamma\cos(\omega t)+u,\qquad |u|\le \umax ,
+\label{eq:duffing}
+\end{equation}
+with $\delta=0.3$, $\alpha=-1$, $\beta=1$, $\gamma=0.5$ and $\omega=1.2$. The forcing period is $T=2\pi/\omega=\period$ and $\phi=\omega t \bmod 2\pi$ denotes the forcing phase. The principal force limit was $\umax=0.03$, equal to $0.06\,\gamma$; a limit of $0.15$ was also tested.
+
+The equation was integrated with the classical fourth-order Runge-Kutta method at $h=T/256$, with $u$ held constant over each step. The error over one period relative to a DOP853 reference solution was \rkErr{}, and the observed order was \rkOrder. The largest Lyapunov exponent, computed by the method of Benettin et al.\ \cite{benettin} from four runs of $2000\,T$, was $\lyap\pm\lyapSe$ (standard error), which indicates that the uncontrolled system is chaotic.
+
+Periodic orbits were located by Newton iteration on the stroboscopic map. Seven unstable orbits of period one and two were found, with residuals of at most \maxRes. Floquet multipliers were obtained by integrating the variational equations with DOP853. For each orbit the product of the multipliers agreed with the exact value $e^{-\delta pT}$ for period $p$ to a relative error of at most \maxDet. The target, denoted P1-C, is a period-one flip saddle that passes through $(x,v)=(\orbX,\orbV)$ at $\phi=0$ and has multipliers $\mu_1=\muOne$ and $\mu_2=\muTwo$. A small deviation from it therefore grows by a factor of approximately six in each forcing period. Its mirror image under $(x,v,t)\mapsto(-x,-v,t+T/2)$, denoted P1-B, has the same multipliers. Figure~\ref{fig:plane} shows both orbits with the attractor.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1,horizontal sep=1.6cm},height=5.6cm,
+  tick label style={font=\footnotesize},label style={font=\small},title style={font=\small},legend style={font=\scriptsize,draw=none,fill=none}]
+\nextgroupplot[width=9.4cm,xlabel={$x$},ylabel={$v$},xmin=-1.7,xmax=1.7,ymin=-1.1,ymax=1.2,title={(a) Phase plane},
+  legend columns=4,legend style={at={(0.5,-0.2)},anchor=north,/tikz/every even column/.append style={column sep=4pt}}]
+\addlegendimage{only marks,mark=*,mark size=1pt,black!55}
+\addplot[only marks,mark=*,mark size=0.28pt,black!55,forget plot] table[x=x,y=v]{gen/section.dat};
+\addlegendentry{attractor, $\phi=0$}
+\addplot[cpyr,thick,densely dashed,mark=none] table[x=x,y=v]{gen/orbit_B.dat};\addlegendentry{P1-B}
+\addplot[chyb,very thick] table[x=x,y=v]{gen/orbit_C.dat};\addlegendentry{P1-C (target)}
+\addplot[clqr,thick] table[x=x,y=v]{gen/ell_in_0.dat};\addlegendentry{hand-off, $\phi=0$}
+\addplot[only marks,mark=*,mark size=1.6pt,chyb,forget plot] coordinates {(\orbXraw,\orbVraw)};
+\nextgroupplot[width=5.6cm,xlabel={$x-x^*(\phi)$},ylabel={$v-v^*(\phi)$},xmin=-0.5,xmax=0.5,ymin=-0.5,ymax=0.5,xtick={-0.4,0,0.4},title={(b) Hand-off region},
+  legend style={at={(0.5,-0.2)},anchor=north,/tikz/every even column/.append style={column sep=4pt}},legend columns=3]
+\addlegendimage{clqr,thick,no marks}\addlegendentry{enter}\addlegendimage{clqr,densely dashed,no marks}\addlegendentry{leave}\addlegendimage{csac,thick,no marks}\addlegendentry{tolerance}
+\addplot[clqr!45,forget plot] table[x=ex,y=ev]{gen/ell_in_64.dat};
+\addplot[clqr!45,forget plot] table[x=ex,y=ev]{gen/ell_in_128.dat};
+\addplot[clqr!45,forget plot] table[x=ex,y=ev]{gen/ell_in_192.dat};
+\addplot[clqr,thick,forget plot] table[x=ex,y=ev]{gen/ell_in_0.dat};
+\addplot[clqr,densely dashed,forget plot] table[x=ex,y=ev]{gen/ell_out_0.dat};
+\addplot[csac,thick,domain=0:360,samples=60,forget plot] ({0.05*cos(x)},{0.05*sin(x)});
+\end{groupplot}
+\end{tikzpicture}
+\caption{(a) Stroboscopic section of the uncontrolled attractor at $\phi=0$ (3000 points), the target orbit P1-C, its mirror image P1-B, and the hand-off ellipse at $\phi=0$. (b) The hand-off region in error coordinates: entry and exit boundaries at $\phi=0$, entry boundaries at three further phases (pale), and the capture tolerance $\|e\|=0.05$.}
+\label{fig:plane}
+\end{figure}
+
+\section{Controllers}
+Let $e(t)=(x-x^*(\phi),\,v-v^*(\phi))^\top$ denote the tracking error with respect to P1-C. All commands were limited to $[-\umax,\umax]$.
+
+\paragraph{Delayed feedback.} The control was $u=K_p\,[v(t-T)-v(t)]$, with no action during the first period. This law does not use the target orbit. The odd-number limitation, which was established for non-autonomous systems \cite{nakajima}, excludes orbits with an odd number of real multipliers greater than one. P1-C is not excluded because its unstable multiplier is negative; the orbit P1-A, with $\mu_1=+\muA$, is excluded.
+
+\paragraph{Periodic LQR.} The one-step map was linearised about each of the 256 orbit samples by central differences, giving matrices $A_k$ and $B_k$. The gain follows from the discrete periodic Riccati recursion (for periodic control theory see \cite{bittanti}),
+\begin{equation}
+K_k=\frac{B_k^\top P_{k+1}A_k}{R+B_k^\top P_{k+1}B_k},\qquad P_k=Q+A_k^\top P_{k+1}(A_k-B_kK_k),
+\label{eq:riccati}
+\end{equation}
+which was swept backward with $Q=I$ until $P_k$ was periodic. The control $u=-K_k e$ was updated at every integration step.
+
+\paragraph{Soft Actor-Critic.} The policy was trained with SAC \cite{sac} and automatic adjustment of the entropy temperature \cite{sac2}. The observation was $(x,v,\sin\phi,\cos\phi,e_x,e_v)$. The deployed policy is a deterministic network with two hidden layers of 32 $\tanh$ units and output $u=\umax\tanh(\cdot)$, evaluated every eight integration steps ($T/32$) and held constant in between. The two critics had two hidden layers of 256 units. The reward per decision was $-\|e\|+\mathbf 1[\|e\|<0.05]-0.02\,(u/\umax)^2$. Training used 200 episodes of 256 parallel trajectories, each $25\,T$ long and started on the attractor. The \emph{clean} policy was trained without noise. The \emph{robust} policy was initialised from the clean actor and trained with a noise intensity that was zero with probability 0.25 and otherwise uniform on $[0,0.02]$; approximately one quarter of its trajectories started within 0.15 of the target.
+
+\section{Hand-off rule}
+The Riccati matrix $P_k$ gives the cost-to-go of the linearised problem and therefore weights each error direction by the cost of correcting it. It was normalised by the mean of its eigenvalues over the orbit, giving $\Phat_k$. The hybrid controller then applied
+\begin{equation}
+u=\begin{cases}-K_k e & \text{if } e^\top\Phat_k e\le r^2,\\ u_{\mathrm{SAC}} & \text{otherwise,}\end{cases}
+\label{eq:handoff}
+\end{equation}
+with the LQR command clipped as before. Once LQR was active, control returned to SAC only when $e^\top\Phat_k e>(1.25\,r)^2$. This hysteresis was included to prevent rapid switching at the boundary. The clean policy was used without modification. For the selected values $R=\hybR$ and $r=\hybr$, the semi-axes of the entry ellipse varied over the orbit between \axMinLo{} and \axMinHi{} (minor) and between \axMaxLo{} and \axMaxHi{} (major), as shown in Figure~\ref{fig:plane}(b). The region is a heuristic based on the linearisation. It is not a certified region of attraction for the saturated nonlinear system.
+
+\section{Protocol}
+\paragraph{Test.} Each controller was run for $25\,T$ from the same 1000 states, drawn from the attractor at $\phi=0$ with seed 2024, in double precision. Process noise was added to the velocity after every step as $\sigma\sqrt h\,\xi$ with $\xi\sim\mathcal N(0,1)$ and $\sigma\in\{0,0.01,0.02\}$. A state was counted as \emph{captured} if $\|e\|<0.05$ at every step of the final $5\,T$. Intervals are 95\pc{} Wilson score intervals \cite{wilson}. Settling time is the start of the final uninterrupted stretch within tolerance, reported as the median over captured runs. Effort is $\int u^2\,dt$ over $25\,T$ and RMSE is the root mean square of $\|e\|$, both computed over all runs.
+
+\paragraph{Tuning.} The hybrid parameters were selected on 1000 separate attractor states (seed 99) by maximising the mean capture over the three noise levels, and the same pair was used at all three. Table~\ref{tab:tune} gives the grid. At $R=0.1$ the radii $r=0.20$ and $r=0.25$ tied exactly, each capturing \tieCount{} of 3000 validation runs; the smaller radius was used because it was evaluated first. SAC checkpoints were selected on 256 attractor states that were also drawn with seed 99. The delayed-feedback gain (six values) and the LQR weight ($R\in\{0.1,1,10\}$) were instead selected on the test states, separately for each noise level and force limit. This choice favours the two baselines.
+
+\begin{table}[t]
+\centering\small
+\caption{Validation capture (\%) of the hybrid at $\umax=0.03$, averaged over $\sigma\in\{0,0.01,0.02\}$. The selected pair is in bold; it ties exactly with $R=0.1$, $r=0.25$.}
+\label{tab:tune}
+\begin{tabular}{lccccc}
+\toprule
+$R$ & $r=0.10$ & $r=0.15$ & $r=0.20$ & $r=0.25$ & $r=0.30$\\
+\midrule
+\tabinput{gen/table_tune.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results}
+\subsection{Capture at a force limit of 0.03}
+Table~\ref{tab:main} gives the principal results. No uncontrolled trajectory satisfied the capture criterion at any noise level. Without noise, the clean SAC policy captured \capSacZero\pc{} of the states and LQR captured \capLqrZero\pc{}. At $\sigma=0.01$ the order reversed: SAC captured \capSacOne\pc{} and LQR \capLqrOne\pc{}. Training with noise raised capture at $\sigma=0.01$ to \capRobOne\pc{} but reduced noise-free capture to \capRobZero\pc{}. The LQR weight affected the result strongly: $R=0.1$, the weight used inside the hybrid, captured \lqrSmallR\pc{} of states as a standalone controller without noise and \lqrSmallOne\pc{} at $\sigma=0.01$, compared with \capLqrZero\pc{} and \capLqrOne\pc{} for $R=10$. At $\sigma=0.02$ the best standalone weight was also $R=0.1$.
+
+The hybrid gave the highest capture at every noise level. Its margin over LQR was \gapLqrZero, \gapLqrOne{} and \gapLqrTwo{} percentage points at $\sigma=0$, 0.01 and 0.02, and the corresponding intervals do not overlap. Without noise, its margin over SAC was \gapSacZero{} percentage points and the intervals do overlap, so no improvement over SAC is established in that case. The hybrid also failed for most states at the highest noise level, where it captured \capHybTwo\pc{}.
+
+\begin{table}[t]
+\centering\small
+\caption{Results at $\umax=0.03$ over 1000 test states and $25\,T$. Capture and its 95\pc{} Wilson interval are in per cent, and settling time is in forcing periods. The highest capture at each noise level is in bold.}
+\label{tab:main}
+\begin{tabular}{llcccccl}
+\toprule
+$\sigma$ & Controller & Capture & 95\pc{} interval & Settling & Effort & RMSE & Setting\\
+\midrule
+\tabinput{gen/table_main.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Capture over 40 periods}
+Figure~\ref{fig:curves} extends the horizon to $40\,T$ and shows the fraction of states that satisfied the $5\,T$ criterion at the end of each period. Each controller received a new noise stream in these runs, so for $\sigma>0$ the values at $25\,T$ are repeats of Table~\ref{tab:main} with different noise and not the same data. The margins depend on the horizon. LQR continued to capture states after $25\,T$, and reached \lateLqrZero\pc{} without noise and \lateLqrOne\pc{} at $\sigma=0.01$ after $40\,T$. The hybrid reached \lateHybZero\pc{} and \lateHybOne\pc{}. The clean SAC policy reached \lateSacZero\pc{} without noise, but only \lateSacOne\pc{} at $\sigma=0.01$, which indicates that a longer horizon does not remedy its failure under noise.
+
+\begin{figure}[t]
+\centering
+\newcommand{\curves}[1]{%
+\addplot[chyb,very thick] table[x=T,y=Hyb]{gen/curve_#1.dat};
+\addplot[csac,thick,densely dashed] table[x=T,y=Sac]{gen/curve_#1.dat};
+\addplot[crob,thick,dash dot] table[x=T,y=Rob]{gen/curve_#1.dat};
+\addplot[clqr,thick] table[x=T,y=Lqr]{gen/curve_#1.dat};
+\draw[black!60,densely dotted,thick] (axis cs:25,0) -- (axis cs:25,100);}
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=3 by 1,horizontal sep=0.55cm,yticklabels at=edge left},width=6.5cm,height=4.9cm,
+  xmin=0,xmax=40,ymin=0,ymax=100,xtick={0,10,20,30,40},grid=major,grid style={black!10},xlabel={Time (periods)},
+  tick label style={font=\footnotesize},label style={font=\small},title style={font=\small}]
+\nextgroupplot[title={$\sigma=0$},ylabel={States captured (\%)}]
+\curves{Zero}
+\nextgroupplot[title={$\sigma=0.01$},legend to name=curveleg,legend columns=4,legend style={draw=none,font=\small,/tikz/every even column/.append style={column sep=0.4cm}}]
+\curves{One}
+\legend{Hybrid,SAC (clean),SAC (robust),Periodic LQR}
+\nextgroupplot[title={$\sigma=0.02$}]
+\curves{Two}
+\end{groupplot}
+\end{tikzpicture}
+
+\pgfplotslegendfromname{curveleg}
+\caption{Fraction of the 1000 test states within tolerance for the preceding $5\,T$, evaluated at the end of each period, at $\umax=0.03$. The dotted line marks the $25\,T$ horizon used in Table~\ref{tab:main}.}
+\label{fig:curves}
+\end{figure}
+
+\subsection{Control effort}
+Figure~\ref{fig:effort} compares mean effort. Continuous saturation at $\umax=0.03$ would give \effMax. Without noise, the hybrid used \effHybZero, compared with \effSacZero{} for SAC and \effLqrZero{} for LQR, a reduction by factors of \ratioSac{} and \ratioLqr. The saving decreased as noise increased. At $\sigma=0.02$ the hybrid used \effHybTwo, slightly more than the clean SAC policy (\effSacTwo) and the robust policy (\effRobTwo), both of which captured almost no states. Because effort was averaged over all runs, it reflects both the force needed to hold the orbit and the time spent before capture.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar,width=13cm,height=4.0cm,bar width=8pt,ymin=0,ymax=0.13,enlarge x limits=0.25,xtick={0,1,2},
+ xticklabels={$\sigma=0$,$\sigma=0.01$,$\sigma=0.02$},ylabel={$\int u^2\,dt$},scaled y ticks=false,yticklabel style={/pgf/number format/fixed,/pgf/number format/precision=2},
+ ymajorgrids,grid style={black!10},tick label style={font=\footnotesize},label style={font=\small},
+ legend style={draw=none,font=\footnotesize,at={(0.5,-0.2)},anchor=north,/tikz/every even column/.append style={column sep=0.3cm}},legend columns=5,area legend]
+\addplot[fill=cpyr,draw=none] table[x=sigma,y=Pyr]{gen/effort.dat};
+\addplot[fill=clqr,draw=none] table[x=sigma,y=Lqr]{gen/effort.dat};
+\addplot[fill=csac,draw=none] table[x=sigma,y=Sac]{gen/effort.dat};
+\addplot[fill=crob,draw=none] table[x=sigma,y=Rob]{gen/effort.dat};
+\addplot[fill=chyb,draw=none] table[x=sigma,y=Hyb]{gen/effort.dat};
+\legend{Pyragas,Periodic LQR,SAC (clean),SAC (robust),Hybrid}
+\end{axis}
+\end{tikzpicture}
+\caption{Mean control effort over $25\,T$ at $\umax=0.03$, averaged over all 1000 test states irrespective of capture.}
+\label{fig:effort}
+\end{figure}
+
+\subsection{Larger force limit}
+At $\umax=0.15$ the difference in capture between LQR, SAC and the hybrid almost disappeared (Table~\ref{tab:large}). LQR and the hybrid captured every state at every noise level, and SAC captured at least \capSacBigMin\pc{}. On this plant, the capture advantage of the hybrid was therefore confined to the tighter force limit. Delayed feedback captured \capPyrBig\pc{} of the states on P1-C without noise and a further \partner{} of the 1000 on the mirror orbit P1-B, which is consistent with a law that carries no information about the intended target.
+
+\begin{table}[t]
+\centering\small
+\caption{Results at $\umax=0.15$. The hybrid parameters were selected separately for this limit ($R=0.1$, $r=0.1$). No robust policy was trained at this limit.}
+\label{tab:large}
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{3}{c}{Capture (\%)} & \multicolumn{3}{c}{Effort}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Controller & $\sigma=0$ & $\sigma=0.01$ & $\sigma=0.02$ & $\sigma=0$ & $\sigma=0.01$ & $\sigma=0.02$\\
+\midrule
+\tabinput{gen/table_large.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion and limitations}
+The results are consistent with a division between targeting and holding. Without noise, the learned policy brought states to the orbit from most of the attractor, and the Riccati gains rejected disturbances near it. At $\sigma=0$ and 0.01 the LQR weight selected for the hybrid ($R=0.1$) differed from the best standalone weight ($R=10$), which suggests that the best local controller and the best standalone controller can differ when force is limited. At $\sigma=0.02$ the two weights coincided. The following limitations apply.
+\begin{enumerate}\setlength{\itemsep}{1pt}
+\item \textbf{Plant.} One oscillator with one degree of freedom was studied at one parameter setting, with one target orbit. No claim is made about higher-dimensional systems or physical hardware.
+\item \textbf{Information.} All controllers except delayed feedback received the exact state, the exact phase and the exact orbit. The LQR gains and the orbit were computed from the same model that was simulated. Model error, measurement noise and actuator delay were not tested; the only disturbance was additive white process noise on the velocity.
+\item \textbf{Training variability.} Each SAC policy came from a single training run. The Wilson intervals describe sampling of the initial states and noise only. They do not describe variation between training runs, which may be substantial.
+\item \textbf{Horizon.} LQR continued to capture states after $25\,T$. The reported margins are measures of capture within a fixed time and not of ultimate stabilisability.
+\item \textbf{Guarantees.} The hand-off region was tuned empirically. No stability proof is given for the switched, saturated system.
+\item \textbf{Implementation.} LQR was updated at every integration step and SAC at every eighth step. The contribution of this difference to the sensitivity of SAC to noise was not isolated.
+\end{enumerate}
+
+\section{Reproducibility}
+The source code, trained weights and result files are available at \url{https://github.com/devansh-gr/CHRONOS}, and an interactive demonstration at \url{https://devansh-gr.github.io/CHRONOS/}. From the \texttt{backend} directory, \texttt{verify\_physics.py} regenerates the orbits, multipliers and Lyapunov exponents, \texttt{train\_sac.py} trains the policies, \texttt{benchmark.py} regenerates the data of Tables~\ref{tab:tune} to \ref{tab:large}, and \texttt{benchmark.py -{}-curves}, run afterwards, adds the data of Figure~\ref{fig:curves}. The script \texttt{paper/make\_figs.py} writes the figure data, the tables and the measured values quoted in this note from the exported JSON files.
+
+\begin{thebibliography}{99}\small\setlength{\itemsep}{0pt}
+\bibitem{ogy} E. Ott, C. Grebogi and J. A. Yorke, ``Controlling chaos,'' \emph{Phys. Rev. Lett.}, vol. 64, pp. 1196-1199, 1990.
+\bibitem{pyragas} K. Pyragas, ``Continuous control of chaos by self-controlling feedback,'' \emph{Phys. Lett. A}, vol. 170, pp. 421-428, 1992.
+\bibitem{gadaleta} S. Gadaleta and G. Dangelmayr, ``Optimal chaos control through reinforcement learning,'' \emph{Chaos}, vol. 9, no. 3, pp. 775-788, 1999.
+\bibitem{ikemoto} J. Ikemoto and T. Ushio, ``Model-free control of chaos with continuous deep Q-learning,'' arXiv:1907.07775, 2019.
+\bibitem{holmes} P. Holmes, ``A nonlinear oscillator with a strange attractor,'' \emph{Phil. Trans. R. Soc. Lond. A}, vol. 292, pp. 419-448, 1979.
+\bibitem{benettin} G. Benettin, L. Galgani, A. Giorgilli and J.-M. Strelcyn, ``Lyapunov characteristic exponents for smooth dynamical systems and for Hamiltonian systems; a method for computing all of them. Part 2: Numerical application,'' \emph{Meccanica}, vol. 15, pp. 21-30, 1980.
+\bibitem{nakajima} H. Nakajima, ``On analytical properties of delayed feedback control of chaos,'' \emph{Phys. Lett. A}, vol. 232, pp. 207-210, 1997.
+\bibitem{bittanti} S. Bittanti and P. Colaneri, \emph{Periodic Systems: Filtering and Control}. London: Springer, 2009.
+\bibitem{sac} T. Haarnoja, A. Zhou, P. Abbeel and S. Levine, ``Soft actor-critic: Off-policy maximum entropy deep reinforcement learning with a stochastic actor,'' in \emph{Proc. 35th Int. Conf. Machine Learning}, PMLR vol. 80, pp. 1861-1870, 2018.
+\bibitem{sac2} T. Haarnoja et al., ``Soft actor-critic algorithms and applications,'' arXiv:1812.05905, 2018.
+\bibitem{wilson} E. B. Wilson, ``Probable inference, the law of succession, and statistical inference,'' \emph{J. Amer. Statist. Assoc.}, vol. 22, pp. 209-212, 1927.
+\end{thebibliography}
+\end{document}

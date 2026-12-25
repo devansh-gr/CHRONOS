@@ -1,0 +1,456 @@
+{
+ "method": "Lab WebGL2 engine (float32 RK4, h = T/256, SAC held 8 steps), headless Chrome on Metal, u_max 0.03. Locked = |e| < 0.05 at every step of the last 5 T (streak >= 1280 steps). LQR R per sigma as tuned in the benchmark (10, 10, 0.1).",
+ "seeds": {
+  "attractor": "engine.seedAttractor(200): 65,536 states uniform on a box (LCG seed 777), 200 T uncontrolled, phase 0",
+  "benchmark_ics": "the 1,000 Python test states (seed 2024) tiled to 65,536, so noisy rows average about 65 noise draws per state",
+  "drops": "12 centres from attractor_section_phase0 by mulberry32(20261224), uniform disc radius 0.03, 24 T",
+  "default": "centre [-0.517, 0.466], uniform disc radius 0.03",
+  "noise": "pcg3d hash of (pixel, step index); step index advances between runs"
+ },
+ "parity": [
+  {
+   "sigma": 0.0,
+   "controller": "LQR",
+   "python": 0.549,
+   "ci95": [
+    0.518,
+    0.5796
+   ],
+   "gpu_65536_attractor": 0.5342,
+   "gpu_benchmark_ics": 0.548,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.0,
+   "controller": "SAC_CLEAN",
+   "python": 0.875,
+   "ci95": [
+    0.8531,
+    0.8941
+   ],
+   "gpu_65536_attractor": 0.8735,
+   "gpu_benchmark_ics": 0.877,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.0,
+   "controller": "SAC_ROBUST",
+   "python": 0.711,
+   "ci95": [
+    0.6821,
+    0.7382
+   ],
+   "gpu_65536_attractor": 0.6965,
+   "gpu_benchmark_ics": 0.7059,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.0,
+   "controller": "HYBRID",
+   "python": 0.897,
+   "ci95": [
+    0.8766,
+    0.9143
+   ],
+   "gpu_65536_attractor": 0.8991,
+   "gpu_benchmark_ics": 0.898,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.01,
+   "controller": "LQR",
+   "python": 0.532,
+   "ci95": [
+    0.501,
+    0.5627
+   ],
+   "gpu_65536_attractor": 0.5301,
+   "gpu_benchmark_ics": 0.5348,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.01,
+   "controller": "SAC_CLEAN",
+   "python": 0.026,
+   "ci95": [
+    0.0178,
+    0.0378
+   ],
+   "gpu_65536_attractor": 0.029,
+   "gpu_benchmark_ics": 0.0292,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.01,
+   "controller": "SAC_ROBUST",
+   "python": 0.505,
+   "ci95": [
+    0.4741,
+    0.5359
+   ],
+   "gpu_65536_attractor": 0.5168,
+   "gpu_benchmark_ics": 0.5241,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.01,
+   "controller": "HYBRID",
+   "python": 0.802,
+   "ci95": [
+    0.7762,
+    0.8255
+   ],
+   "gpu_65536_attractor": 0.786,
+   "gpu_benchmark_ics": 0.7885,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.02,
+   "controller": "LQR",
+   "python": 0.264,
+   "ci95": [
+    0.2376,
+    0.2922
+   ],
+   "gpu_65536_attractor": 0.2636,
+   "gpu_benchmark_ics": 0.268,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.02,
+   "controller": "SAC_CLEAN",
+   "python": 0.0,
+   "ci95": [
+    0.0,
+    0.0038
+   ],
+   "gpu_65536_attractor": 0.0002,
+   "gpu_benchmark_ics": 0.0002,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.02,
+   "controller": "SAC_ROBUST",
+   "python": 0.03,
+   "ci95": [
+    0.0211,
+    0.0425
+   ],
+   "gpu_65536_attractor": 0.0267,
+   "gpu_benchmark_ics": 0.025,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  },
+  {
+   "sigma": 0.02,
+   "controller": "HYBRID",
+   "python": 0.373,
+   "ci95": [
+    0.3436,
+    0.4034
+   ],
+   "gpu_65536_attractor": 0.3828,
+   "gpu_benchmark_ics": 0.3902,
+   "attractor_in_ci": true,
+   "ics_in_ci": true
+  }
+ ],
+ "lqr_hero_fixed_K": {
+  "0": {
+   "attractor": 0.5342,
+   "benchmark_ics": 0.549
+  },
+  "0.01": {
+   "attractor": 0.5286,
+   "benchmark_ics": 0.5386
+  },
+  "0.02": {
+   "attractor": 0.0552,
+   "benchmark_ics": 0.0571
+  }
+ },
+ "random_drops_24T": {
+  "centres": [
+   [
+    1.2182,
+    0.2286
+   ],
+   [
+    -0.7369,
+    0.9732
+   ],
+   [
+    -0.627,
+    0.5755
+   ],
+   [
+    1.2451,
+    0.2476
+   ],
+   [
+    -0.6164,
+    0.7652
+   ],
+   [
+    -1.095,
+    -0.324
+   ],
+   [
+    1.0124,
+    0.3453
+   ],
+   [
+    0.8107,
+    0.4538
+   ],
+   [
+    1.0731,
+    0.3082
+   ],
+   [
+    0.0961,
+    0.129
+   ],
+   [
+    -1.2057,
+    -0.2182
+   ],
+   [
+    -0.4937,
+    -0.2288
+   ]
+  ],
+  "by_sigma": {
+   "0": {
+    "LQR": {
+     "mean": 0.4743,
+     "min": 0.3324,
+     "max": 0.5979,
+     "each": [
+      0.5328,
+      0.5979,
+      0.4919,
+      0.5007,
+      0.4438,
+      0.3324,
+      0.5686,
+      0.4136,
+      0.5531,
+      0.4965,
+      0.3854,
+      0.3747
+     ]
+    },
+    "SAC_CLEAN": {
+     "mean": 0.8831,
+     "min": 0.7568,
+     "max": 0.9983,
+     "each": [
+      0.9702,
+      0.8691,
+      0.9983,
+      0.9349,
+      0.8798,
+      0.8333,
+      0.8622,
+      0.826,
+      0.8503,
+      0.8259,
+      0.9909,
+      0.7568
+     ]
+    },
+    "HYBRID": {
+     "mean": 0.9053,
+     "min": 0.7947,
+     "max": 1,
+     "each": [
+      0.9827,
+      0.888,
+      0.9993,
+      0.9533,
+      0.9032,
+      0.8622,
+      0.8834,
+      0.8535,
+      0.8856,
+      0.8576,
+      1,
+      0.7947
+     ]
+    }
+   },
+   "0.01": {
+    "LQR": {
+     "mean": 0.4979,
+     "min": 0.378,
+     "max": 0.6126,
+     "each": [
+      0.5084,
+      0.6126,
+      0.5827,
+      0.5371,
+      0.4159,
+      0.378,
+      0.5508,
+      0.3947,
+      0.5869,
+      0.554,
+      0.438,
+      0.4159
+     ]
+    },
+    "SAC_CLEAN": {
+     "mean": 0.0291,
+     "min": 0.0262,
+     "max": 0.0333,
+     "each": [
+      0.0329,
+      0.0288,
+      0.0333,
+      0.0319,
+      0.0275,
+      0.0283,
+      0.0303,
+      0.0274,
+      0.0288,
+      0.0276,
+      0.0262,
+      0.0268
+     ]
+    },
+    "HYBRID": {
+     "mean": 0.7784,
+     "min": 0.6761,
+     "max": 0.9232,
+     "each": [
+      0.9232,
+      0.7717,
+      0.8898,
+      0.8657,
+      0.7205,
+      0.7634,
+      0.7954,
+      0.7121,
+      0.7693,
+      0.733,
+      0.6761,
+      0.7204
+     ]
+    }
+   }
+  }
+ },
+ "default_start": {
+  "0": {
+   "LQR": {
+    "8T": 0,
+    "16T": 0.423431396484375,
+    "24T": 0.5774078369140625,
+    "32T": 0.7514495849609375
+   },
+   "HYBRID": {
+    "8T": 0.8831024169921875,
+    "16T": 0.933837890625,
+    "24T": 0.9822540283203125,
+    "32T": 0.9949798583984375
+   },
+   "SAC_CLEAN": {
+    "8T": 0.8677215576171875,
+    "16T": 0.9228515625,
+    "24T": 0.9780120849609375,
+    "32T": 0.9925689697265625
+   },
+   "SAC_ROBUST": {
+    "8T": 0.6521453857421875,
+    "16T": 0.788909912109375,
+    "24T": 0.867156982421875,
+    "32T": 0.9251861572265625
+   }
+  },
+  "0.01": {
+   "LQR": {
+    "8T": 0,
+    "16T": 0.4541473388671875,
+    "24T": 0.60546875,
+    "32T": 0.7185821533203125
+   },
+   "HYBRID": {
+    "8T": 0.6630859375,
+    "16T": 0.799346923828125,
+    "24T": 0.8997955322265625,
+    "32T": 0.94976806640625
+   },
+   "SAC_CLEAN": {
+    "8T": 0.0352325439453125,
+    "16T": 0.0312347412109375,
+    "24T": 0.03326416015625,
+    "32T": 0.03216552734375
+   },
+   "SAC_ROBUST": {
+    "8T": 0.435516357421875,
+    "16T": 0.57012939453125,
+    "24T": 0.6563568115234375,
+    "32T": 0.7155609130859375
+   }
+  }
+ },
+ "error_quantiles_20T_sigma_0_01": {
+  "LQR": {
+   "locked": 0.534271240234375,
+   "inside_now": 0.65521240234375,
+   "p5": 0.0025,
+   "p10": 0.0036,
+   "p25": 0.0062,
+   "p50": 0.011,
+   "p75": 0.7058,
+   "p90": 0.9598,
+   "p95": 1.1565
+  },
+  "HYBRID": {
+   "locked": 0.8585205078125,
+   "inside_now": 0.9085235595703125,
+   "p5": 0.0009,
+   "p10": 0.0013,
+   "p25": 0.0021,
+   "p50": 0.0035,
+   "p75": 0.0056,
+   "p90": 0.0115,
+   "p95": 0.8403
+  },
+  "SAC_CLEAN": {
+   "locked": 0.0325164794921875,
+   "inside_now": 0.6455078125,
+   "p5": 0.0109,
+   "p10": 0.0135,
+   "p25": 0.0182,
+   "p50": 0.0295,
+   "p75": 0.3079,
+   "p90": 0.9598,
+   "p95": 1.2127
+  },
+  "SAC_ROBUST": {
+   "locked": 0.6178741455078125,
+   "inside_now": 0.8080291748046875,
+   "p5": 0.0035,
+   "p10": 0.0049,
+   "p25": 0.0077,
+   "p50": 0.0115,
+   "p75": 0.0179,
+   "p90": 0.874,
+   "p95": 1.101
+  }
+ },
+ "gl_error": 0,
+ "seconds": 10.3
+}
