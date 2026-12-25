@@ -137,7 +137,7 @@ export class Landscape {
     const p = preset.params, hb = preset.hybrid.by_u_max['0.03'], tb = preset.hybrid.tables[String(hb.R)]
     E.params = { d: p.d, a: p.a, b: p.b, g: p.g, w: p.w }; E.umax = UMAX
     this.orbit = preset.orbits.find(o => o.id === 'P1-C').samples
-    this.gains = { quiet: preset.orbits.find(o => o.id === 'P1-C').lqr_K, noisy: tb.K }   // the benchmark's tuned LQR: R = 10, or R = 0.1 at noise 0.02
+    this.lqrK = preset.orbits.find(o => o.id === 'P1-C').lqr_K   // the benchmark's tuned LQR (R = 10) for noise 0 and 0.01
     this.setNoise(0); E.setHybrid({ K: tb.K, P: tb.P, r: hb.r, r_exit: hb.r_exit })
     this.P = {
       terrain: link(gl, TERRAIN_VS, TERRAIN_FS), head: link(gl, HEAD_VS, HEAD_FS), line: link(gl, LINE_VS, LINE_FS),
@@ -169,7 +169,7 @@ export class Landscape {
     e.mode = MODES[mode]; e.policy = pol ? this.engine.pack(this.preset.sac_policies[pol]) : null
   }
   setControllers(a, b) { this.setController(0, a); this.setController(1, b) }
-  setNoise(s) { this.engine.sigma = s; this.engine.setOrbit({ samples: this.orbit, lqr_K: s >= 0.02 ? this.gains.noisy : this.gains.quiet }) }
+  setNoise(s) { this.engine.sigma = s; this.engine.setOrbit({ samples: this.orbit, lqr_K: this.lqrK }) }
   // Same cloud on both sides. The noise hash depends only on the particle and the step, so the kicks are identical too.
   seed(center, spread = 0.03, align = true) {
     if (align) this.engine.alignToPeriod()
@@ -223,17 +223,18 @@ export class Landscape {
   clearTrails() { const gl = this.gl; if (!this.trail) return; gl.bindFramebuffer(gl.FRAMEBUFFER, this.trail.fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null) }
 
   quad() { this.gl.bindVertexArray(this.engine.quad); this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, 4) }
-  splat(boost) {   // fade the trails, then add both swarms at their current states
-    const gl = this.gl, E = this.engine, P = this.P
+  // Fade the trails, then add both swarms at their current states. With parts > 1 only one share of each swarm is drawn, that much brighter.
+  splat(boost, part = 0, parts = 1) {
+    const gl = this.gl, E = this.engine, P = this.P, size = Math.floor(COUNT / parts)
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.trail.fbo); gl.viewport(0, 0, this.w, this.h)
     gl.enable(gl.BLEND); gl.useProgram(P.fade.p); gl.blendColor(0.88, 0.88, 0.88, 1); gl.blendFunc(gl.ZERO, gl.CONSTANT_COLOR); this.quad()
     gl.blendFunc(gl.ONE, gl.ONE); gl.bindVertexArray(E.pointsVao)
     this.rects.forEach((r, s) => {
       const e = E.ens[s]; gl.viewport(...r)
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, e.tex[1 - e.cur]); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, e.tex[e.cur])
-      for (const [Q, gain, mode, m] of [[P.line, 0.075, gl.LINES, 2 * COUNT], [P.head, 0.013, gl.POINTS, COUNT]]) {
+      for (const [Q, gain, mode, m] of [[P.line, 0.075, gl.LINES, 2], [P.head, 0.013, gl.POINTS, 1]]) {
         gl.useProgram(Q.p); gl.uniform1i(Q.u.uCur, 0); gl.uniform1i(Q.u.uPrev, 1); gl.uniformMatrix4fv(Q.u.uVP, false, this.cams[s].vp)
-        gl.uniform2f(Q.u.uRes, r[2], r[3]); gl.uniform1f(Q.u.uPx, 3 * this.px); gl.uniform1f(Q.u.uGain, gain * boost); gl.drawArrays(mode, 0, m)
+        gl.uniform2f(Q.u.uRes, r[2], r[3]); gl.uniform1f(Q.u.uPx, 3 * this.px); gl.uniform1f(Q.u.uGain, gain * boost * parts); gl.drawArrays(mode, part * size * m, size * m)
       }
     })
     gl.disable(gl.BLEND)
@@ -245,11 +246,11 @@ export class Landscape {
     const gl = this.gl, E = this.engine, P = this.P
     const dt = this.last === null ? 0 : Math.min(0.1, Math.max(0, (now - this.last) / 1000)); this.last = now
     if (!this.paused) { this.acc += dt * this.rate * STEPS / PER_DRAW; this.time += dt }
-    const n = Math.floor(this.acc); this.acc -= n
+    const n = Math.min(8, Math.floor(this.acc)); this.acc = Math.min(1, this.acc - n)   // a slow GPU runs slower instead of falling behind
     const quad = () => this.quad()
     for (let i = 0; i < n; i++) {
       E.advance(1, [0, 1])
-      this.splat(1)
+      this.splat(1, i, n)
     }
     if (!n && this.stale) this.splat(5)                 // paused: a resize wiped the picture, so draw the swarm once
     if (n || this.stale) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.trail.tex); gl.generateMipmap(gl.TEXTURE_2D) }

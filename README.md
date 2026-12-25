@@ -69,7 +69,7 @@ LQR keeps catching states as they wander past the target, so at σ = 0 and 0.01 
 ## Frontend
 
 - The hero runs two copies of the same swarm of 65,536 states on the GPU (WebGL2), side by side. The left one is controlled by the AI alone or by LQR alone, the right one by the hybrid. It plays itself: a few seconds of chaos, then both controllers try to gather their copy onto the target orbit.
-- Hold the button to shake both sides with noise at σ = 0.02. Click the scene to drop a new swarm there.
+- The swarm fast-forwards until every state on the hybrid side is locked. Hold the button to shake both sides with noise at σ = 0.01. Click the scene to drop a new swarm there.
 - The percentage on each side is the share of states that have stayed within 0.05 of the target for 5 periods, the benchmark's capture rule.
 - The shake is a different test from the benchmark. It hits swarms that have already locked, for a few seconds. The benchmark applies noise from the first step to 1,000 states spread over the attractor, so the two sets of percentages are not comparable.
 - The browser solver is checked against Python. Over 65,536 attractor states, all 12 combinations of controller (LQR, SAC clean, SAC robust, HYBRID) and noise (0, 0.01, 0.02) land inside the Python benchmark's 95% intervals. Numbers are in `launch/gpu_parity.json`.

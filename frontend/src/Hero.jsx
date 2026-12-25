@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Landscape, START } from './arena/Landscape.js'
 import './hero.css'
 
-const SHAKE = 0.02                       // noise while the button is held, the benchmark's strongest setting
-const CHAOS_T = 5, GATHER = 2.6, RUN = 1.7   // free periods before control starts; periods per second
+const SHAKE = 0.01                       // noise while the button is held, the benchmark's middle setting
+const CHAOS_T = 5, GATHER = 2.6, FAST = 8, RUN = 1.7   // free periods before control starts; periods per second
+const FULL = 0.9995                      // every state locked, to the nearest 0.1%
 const LEFT = { sac: 'AI alone', lqr: 'Math alone' }
-const pct = v => `${Math.round(100 * v)}%`
+const pct = v => `${v >= FULL ? 100 : Math.floor(100 * v)}%`   // never rounds up to 100
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export default function Hero({ preset }) {
@@ -26,7 +27,7 @@ export default function Hero({ preset }) {
       if (p === E.phase) return
       E.phase = p; E.idle = 0; setPhase(p)
       if (p === 'chaos') { L.setControllers('none', 'none'); L.track = 0 } else { L.setControllers(E.left, 'hybrid'); L.track = 1 }
-      L.rate = p === 'ready' ? RUN : GATHER
+      if (p !== 'ready') { L.rate = GATHER; E.full = false }
     }
     E.start = START
     E.restart = c => { E.start = c; E.shake(false); E.phase = ''; go('chaos'); L.seed(c) }
@@ -34,7 +35,7 @@ export default function Hero({ preset }) {
     E.shake = on => { E.hold = on; L.setNoise(on ? SHAKE : 0); setShaking(on) }
     E.setLeft = id => { if (id !== E.left) { E.left = id; E.touched = true; E.restart(E.start) } }   // both sides start over, so no score carries across
     go('chaos')
-    if (still) { go('gather'); L.skip(20); go('ready'); E.touched = true; setPaused(true) }          // reduced motion: a still picture until asked
+    if (still) { go('gather'); L.skip(80); go('ready'); E.full = true; L.rate = RUN; E.touched = true; setPaused(true) }          // reduced motion: a still picture until asked
     let raf, last = 0, n = 0
     const loop = now => {
       raf = requestAnimationFrame(loop)
@@ -43,10 +44,15 @@ export default function Hero({ preset }) {
       if (!E.paused) {
         if (E.phase === 'chaos' && L.t >= CHAOS_T) go('gather')
         if (E.phase === 'gather' && (L.sides[1].locked > 0.85 || L.t > CHAOS_T + 22)) go('ready')
+        // Speed up until the last stragglers lock, then settle to normal speed. Shaking ends the fast-forward too.
+        if (E.phase !== 'chaos' && !E.full) {
+          L.rate = Math.min(FAST, L.rate + 1.4 * dt)
+          if (E.hold || L.sides[1].locked >= FULL || L.t > CHAOS_T + 90) { E.full = true; L.rate = RUN; E.idle = 0 }
+        }
         // Until someone touches it, the button presses itself now and then, so a passive viewer sees what it does.
-        if (E.phase === 'ready' && !E.touched) {
+        if (E.phase === 'ready' && E.full && !E.touched) {
           E.idle += dt
-          if (!E.hold && E.idle > 1.6 && E.idle < 2) E.shake(true)
+          if (!E.hold && E.idle > 1.2 && E.idle < 1.6) E.shake(true)
           if (E.hold && E.idle > 5) E.shake(false)
           if (E.idle > 15) E.idle = 0
         }

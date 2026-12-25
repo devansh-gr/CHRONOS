@@ -95,11 +95,11 @@ export default function Story({ preset }) {
       <summary>Methods and verification</summary>
       <dl>
         <dt>The live demo</dt>
-        <dd>Both sides run the same {(65536).toLocaleString('en-US')} starts with the same random kicks. Left to right is position, depth is velocity and height is the oscillator's energy without the shaking. "On track" means within {bench.tolerance} of the rhythm, in position and velocity together, for {bench.hold_T} shakes in a row. Holding the button sets the noise to 0.02.</dd>
+        <dd>Both sides run the same {(65536).toLocaleString('en-US')} starts with the same random kicks. Left to right is position, depth is velocity and height is the oscillator's energy without the shaking. "On track" means within {bench.tolerance} of the rhythm, in position and velocity together, for {bench.hold_T} shakes in a row. The swarm fast-forwards until the AI + math side is fully locked, and 100% is only shown once at least 99.95% is. Holding the button sets the noise to 0.01.</dd>
         <dt>What is cosmetic</dt>
         <dd>Particles float slightly above the surface so you can see them. The glow around the swarm is a lighting effect. The star on the track marks where the rhythm is now, and its brightness follows the live percentage.</dd>
         <dt>Demo and table</dt>
-        <dd>The demo starts from one small cloud and the table from all over the attractor, so the percentages differ. "Math alone" uses the gains tuned for each noise level, as in the table.</dd>
+        <dd>The demo locks one small cloud first and then shakes it. The table starts all over the attractor, has noise from the first step and stops at {bench.horizon_T} shakes, so its percentages are lower. "Math alone" uses the gains tuned for each noise level, as in the table.</dd>
         <dt>Other starts</dt>
         <dd>We also ran {D.drops} random clouds for {D.at} shakes each. With no noise AI + math locked {rg(D.clean.hybrid)}, pure AI {rg(D.clean.sac)} and classical math {rg(D.clean.lqr)}. At noise 0.01 it was {rg(D.noisy.hybrid)}, about {D.noisy.sac[0]}% and {rg(D.noisy.lqr)}. AI + math beat classical math on every cloud.</dd>
         <dt>How pure AI fails</dt>
