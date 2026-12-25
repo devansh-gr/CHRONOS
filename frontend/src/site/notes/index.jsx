@@ -74,7 +74,7 @@ export default function Notes({ preset }) {
       </div>
       <div>
         <h3>The live demo and the test</h3>
-        <p>The demo lets {(65536).toLocaleString('en-US')} strips a side settle with no noise, then shakes them for a few seconds. Each strip gets its own random kicks, the same ones on both sides. While the strips settle, some whole beats are skipped, but the swing always plays at one speed.</p>
+        <p>The demo lets {(65536).toLocaleString('en-US')} strips a side settle with no noise, then shakes them for 12 beats. It opens with the settling already done; Start over shows it from the chaos. Each strip gets its own random kicks, the same ones on both sides. While they settle, some whole beats are skipped (a small tick on the paper marks each one), but the swing always plays at one speed.</p>
         <p>The test is harder: 1,000 starts spread over the chaos, noise from the first beat, {b.horizon_T} beats. So its scores are lower.</p>
         <p>We chose the demo's starting point from 375 candidates because it scored close to the test, and it matters. From {GROUPS.n} random ones, after {GROUPS.beats} beats with no noise, AI + math had {rg(GROUPS.calm.hybrid)} on target, AI alone {rg(GROUPS.calm.sac)} and math alone {rg(GROUPS.calm.lqr)}. At noise 0.01: {rg(GROUPS.noisy.hybrid)}, about {GROUPS.noisy.sac}% and {rg(GROUPS.noisy.lqr)}.</p>
       </div>

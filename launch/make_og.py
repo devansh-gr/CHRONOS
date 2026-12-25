@@ -22,5 +22,5 @@ async def main(a):
 
 if __name__ == "__main__":
     ap = options(__doc__, HERE.parent / "frontend/public/og.png")
-    ap.set_defaults(hide="#hero .hero-act, #hero .hero-names button[aria-pressed=false]")
+    ap.set_defaults(hide=".pause, #hero .hero-act, #hero .hero-names button[aria-pressed=false]")
     asyncio.run(main(ap.parse_args()))
