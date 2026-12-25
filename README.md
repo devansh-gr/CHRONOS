@@ -2,6 +2,8 @@
 
 Chaos control in the forced double-well Duffing oscillator: classical control, reinforcement learning, and a hybrid of the two.
 
+Live demo: https://devansh-gr.github.io/CHRONOS/ (GPU lab: https://devansh-gr.github.io/CHRONOS/lab/)
+
     x'' + δx' + αx + βx³ = γ cos(ωt) + u(t),   |u| ≤ u_max,   δ = 0.3, α = −1, β = 1, γ = 0.5, ω = 1.2
 
 The frontend is a single page. Three stacked strips plot position against time for 100 nearly identical starting states, sweeping left to right like a heart monitor: no control, periodic LQR, and either the SAC policy alone or the SAC-to-LQR hybrid. Below the strips sits a plain-language write-up with the benchmark table. The physics in `frontend/src/sim.js` is the same RK4 scheme as the Python engine (h = T/256), with the exported LQR gains, Riccati tables and PyTorch actor weights evaluated in JavaScript. Run over 1,000 attractor states, it reproduces the Python benchmark within its confidence intervals.
