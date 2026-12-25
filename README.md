@@ -74,7 +74,7 @@ With no noise, the AI alone settles near the target and never quite on it. It ci
 
 We shook 600 settled strips for 7 beats at σ = 0.01. At the end, 80% of the AI's strips were within 0.05 at that instant, but only 5% had stayed there for 5 beats. For LQR it was 100% and 95%, for the hybrid 100% and 100%. The AI's strips stay close and keep slipping out.
 
-The hybrid holds because LQR does the holding. The AI's part is getting strips there. The hybrid also uses stiffer LQR gains (R = 0.1) than LQR alone does at σ = 0 and 0.01 (R = 10), and that tuning is the whole difference between them once strips have settled. With R = 0.1, LQR alone holds a shake exactly as well: after 7 beats at σ = 0.01, 0.014 and 0.02, both kept 100.0, 98.7 and 61.3% in a separate run of 1,000 settled strips, against 96.8, 62.0 and 13.9% for LQR with R = 10.
+The hybrid holds because LQR does the holding. The AI's part is getting strips there. The hybrid also uses stiffer LQR gains (R = 0.1) than LQR alone does at σ = 0 and 0.01 (R = 10), and that tuning is the whole difference between them once strips have settled. After a 7-beat shake at σ = 0.01, 0.014 and 0.02, the hybrid kept 100.0, 97.8 and 60.0% of 65,536 settled strips, against 95.7, 63.1 and 13.0% for LQR with R = 10 (`frontend/src/site/proof/survival.json`). LQR with R = 0.1 matched the hybrid to within 0.2 points.
 
 As a check on the offset, we gave the hybrid's LQR law the AI's offset path to hold in place of the target. It kept about 32% of its strips through the same 7 beats.
 
@@ -107,7 +107,7 @@ Blue always means on target for 5 beats, and red means not.
 
 - The shake is a different test from the benchmark. It hits strips that have already settled, for a few seconds. The benchmark applies noise from the first step to 1,000 states spread over the attractor, so the two sets of percentages are not comparable.
 - The browser solver is checked against Python. Over 65,536 attractor states, all 12 combinations of controller (LQR, SAC clean, SAC robust, HYBRID) and noise (0, 0.01, 0.02) land inside the Python benchmark's 95% intervals. Numbers are in `launch/gpu_parity.json`.
-- The default starting point, (−0.517, 0.466), was picked by hand, and the starting point changes the result. Over 12 random clouds of radius 0.03, at 24 T, the hybrid locked 79 to 100% with no noise against 33 to 60% for LQR. At σ = 0.01 it was 68 to 92% against 38 to 61%, with pure SAC at about 3%.
+- The default starting point, (−0.517, 0.466), was chosen from 375 candidates on the attractor because a 100-strip run from it landed near the benchmark. The starting point changes the result. Over 12 random clouds of radius 0.03, at 24 T, the hybrid locked 79 to 100% with no noise against 33 to 60% for LQR. At σ = 0.01 it was 68 to 92% against 38 to 61%, with pure SAC at about 3%.
 - The motion of each strip's tip is computed. The metal frame, and the curve of the strip between clamp and tip, are drawn.
 - The machine follows a published rebuild of the Moon and Holmes experiment: J. I. Tam and P. Holmes, "Revisiting a magneto-elastic strange attractor", Journal of Sound and Vibration 333, 1767-1780 (2014), https://doi.org/10.1016/j.jsv.2013.11.022. The pushes are our addition and exist only in simulation.
 
@@ -115,7 +115,7 @@ Blue always means on target for 5 beats, and red means not.
 
 ## Limits
 
-This is one simulated oscillator with perfect state measurements and a known model. It has not been tested with sensor noise, model error or hardware. At σ = 0.02 the best controller here captures 37.3%.
+This is one simulated oscillator with perfect state measurements and a known model. It has not been tested with sensor noise, model error or hardware. At σ = 0.02 with u_max = 0.03, the best controller here captures 37.3%.
 
 ## Fonts
 

@@ -11,7 +11,7 @@ const Term = ({ children, label }) => <span className="notes-term"><span classNa
 export default function Notes({ preset }) {
   const { params: p, benchmark: b, integrator } = preset, C = preset.orbits.find(o => o.id === 'P1-C'), hyb = b.hybrid['0.03']
   const ly = preset.lyapunov['gamma_0.50'], cap = Math.round(100 * preset.default_u_max / p.g)
-  const at = (u, s) => b.results.find(r => r.u_max === u && r.sigma === s).controllers, worst = at(0.03, 0.02), strong = at(0.15, 0)
+  const at = (u, s) => b.results.find(r => r.u_max === u && r.sigma === s).controllers, worst = at(0.03, 0.02), strong = at(0.15, 0.02)
   const x = <var>x</var>
 
   return <section className="sec" id="notes">
@@ -60,7 +60,7 @@ export default function Notes({ preset }) {
         <h3>The live demo and the test</h3>
         <p>The demo lets {(65536).toLocaleString('en-US')} strips a side settle with no noise, then shakes them for a few seconds. Each strip gets its own random kicks, the same ones on both sides. Settling is played faster than the shake.</p>
         <p>The test is harder: 1,000 starts spread over the chaos, noise from the first beat, {b.horizon_T} beats. So its scores are lower.</p>
-        <p>We picked the demo's starting point by hand, and it matters. From {GROUPS.n} random ones, after {GROUPS.beats} beats with no noise, AI + math had {rg(GROUPS.calm.hybrid)} on target, AI alone {rg(GROUPS.calm.sac)} and math alone {rg(GROUPS.calm.lqr)}. At noise 0.01: {rg(GROUPS.noisy.hybrid)}, about {GROUPS.noisy.sac}% and {rg(GROUPS.noisy.lqr)}.</p>
+        <p>We chose the demo's starting point from 375 candidates because it scored close to the test, and it matters. From {GROUPS.n} random ones, after {GROUPS.beats} beats with no noise, AI + math had {rg(GROUPS.calm.hybrid)} on target, AI alone {rg(GROUPS.calm.sac)} and math alone {rg(GROUPS.calm.lqr)}. At noise 0.01: {rg(GROUPS.noisy.hybrid)}, about {GROUPS.noisy.sac}% and {rg(GROUPS.noisy.lqr)}.</p>
       </div>
       <div>
         <h3>What is drawn, not computed</h3>
@@ -72,7 +72,7 @@ export default function Notes({ preset }) {
       </div>
       <div>
         <h3>Limits</h3>
-        <p>One simulated system, measured perfectly, with a known equation. One trained network per setting, so another training run could score differently. No hardware. Heavy noise is still too much: at 0.02 the best score is {(100 * worst.HYBRID.capture).toFixed(1)}%. With five times the push and no noise, all three reach {Math.round(100 * strong.HYBRID.capture)}%.</p>
+        <p>One simulated system, measured perfectly, with a known equation. One trained network per setting, so another training run could score differently. No hardware. With pushes this small, heavy noise is still too much: at 0.02 the best score is {(100 * worst.HYBRID.capture).toFixed(1)}%. With five times the push, all three reach at least {(100 * Math.min(strong.LQR.capture, strong.SAC_CLEAN.capture, strong.HYBRID.capture)).toFixed(1)}% at the same noise.</p>
       </div>
       <div>
         <h3>The experiment behind it</h3>
