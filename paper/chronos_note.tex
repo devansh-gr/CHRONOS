@@ -1,5 +1,5 @@
 \documentclass[10pt]{article}
-\usepackage[margin=0.8in]{geometry}
+\usepackage[margin=0.75in,top=0.65in,bottom=0.75in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern,microtype,amsmath,amssymb,booktabs,caption,pgfplots,xcolor}
 \usepackage[hidelinks]{hyperref}
@@ -114,8 +114,10 @@ $R$ & $r=0.10$ & $r=0.15$ & $r=0.20$ & $r=0.25$ & $r=0.30$\\
 \end{table}
 
 \section{Results}
-\subsection{Capture at a force limit of 0.03}
+\subsection{Capture at a force limit of 0.03}\label{sec:capture}
 Table~\ref{tab:main} gives the principal results. No uncontrolled trajectory satisfied the capture criterion at any noise level. Without noise, the clean SAC policy captured \capSacZero\pc{} of the states and LQR captured \capLqrZero\pc{}. At $\sigma=0.01$ the order reversed: SAC captured \capSacOne\pc{} and LQR \capLqrOne\pc{}. Training with noise raised capture at $\sigma=0.01$ to \capRobOne\pc{} but reduced noise-free capture to \capRobZero\pc{}. The LQR weight affected the result strongly: $R=0.1$, the weight used inside the hybrid, captured \lqrSmallR\pc{} of states as a standalone controller without noise and \lqrSmallOne\pc{} at $\sigma=0.01$, compared with \capLqrZero\pc{} and \capLqrOne\pc{} for $R=10$. At $\sigma=0.02$ the best standalone weight was also $R=0.1$.
+
+Even without noise, the clean SAC policy did not converge to the target orbit: after $120\,T$ all 1000 states had settled at a distance of 0.018 to 0.034 from it over the forcing period (mean 0.023, and 0.0188 at $\phi=0$), whereas under the hybrid the error at $\phi=0$ had decayed to below $10^{-9}$. This offset consumed on average 46\pc{} of the capture tolerance of 0.05 before any disturbance was applied, which left SAC a reduced margin against noise and is consistent with its loss of capture at $\sigma=0.01$.
 
 The hybrid gave the highest capture at every noise level. Its margin over LQR was \gapLqrZero, \gapLqrOne{} and \gapLqrTwo{} percentage points at $\sigma=0$, 0.01 and 0.02, and the corresponding intervals do not overlap. Without noise, its margin over SAC was \gapSacZero{} percentage points and the intervals do overlap, so no improvement over SAC is established in that case. The hybrid also failed for most states at the highest noise level, where it captured \capHybTwo\pc{}.
 
@@ -202,7 +204,7 @@ Controller & $\sigma=0$ & $\sigma=0.01$ & $\sigma=0.02$ & $\sigma=0$ & $\sigma=0
 \end{tabular}
 \end{table}
 
-\section{Discussion and limitations}
+\section{Discussion and limitations}\label{sec:discussion}
 The results are consistent with a division between targeting and holding. Without noise, the learned policy brought states to the orbit from most of the attractor, and the Riccati gains rejected disturbances near it. At $\sigma=0$ and 0.01 the LQR weight selected for the hybrid ($R=0.1$) differed from the best standalone weight ($R=10$), which suggests that the best local controller and the best standalone controller can differ when force is limited. At $\sigma=0.02$ the two weights coincided. The following limitations apply.
 \begin{enumerate}\setlength{\itemsep}{1pt}
 \item \textbf{Plant.} One oscillator with one degree of freedom was studied at one parameter setting, with one target orbit. No claim is made about higher-dimensional systems or physical hardware.
@@ -210,13 +212,15 @@ The results are consistent with a division between targeting and holding. Withou
 \item \textbf{Training variability.} Each SAC policy came from a single training run. The Wilson intervals describe sampling of the initial states and noise only. They do not describe variation between training runs, which may be substantial.
 \item \textbf{Horizon.} LQR continued to capture states after $25\,T$. The reported margins are measures of capture within a fixed time and not of ultimate stabilisability.
 \item \textbf{Guarantees.} The hand-off region was tuned empirically. No stability proof is given for the switched, saturated system.
-\item \textbf{Implementation.} LQR was updated at every integration step and SAC at every eighth step. The contribution of this difference to the sensitivity of SAC to noise was not isolated.
+\item \textbf{Implementation.} LQR was updated at every integration step (256 per period) and SAC at every eighth step (32 per period). The effect of this difference was measured on 1000 attractor states with a separate JavaScript implementation and a different noise stream. When LQR inside the hybrid was also restricted to 32 updates per period, capture changed from 87.0 to 86.9\pc{} at $\sigma=0$, from 78.2 to 79.2\pc{} at $\sigma=0.01$ and from 35.2 to 29.7\pc{} at $\sigma=0.02$. SAC captured 3.1\pc{} at $\sigma=0.01$ with 32 updates per period and 6.0\pc{} with 256. The difference in update rate therefore does not explain the main result at $\sigma=0.01$, although it appears to contribute to the capture of the hybrid at $\sigma=0.02$.
 \end{enumerate}
 
 \section{Reproducibility}
-The source code, trained weights and result files are available at \url{https://github.com/devansh-gr/CHRONOS}, and an interactive demonstration at \url{https://devansh-gr.github.io/CHRONOS/}. From the \texttt{backend} directory, \texttt{verify\_physics.py} regenerates the orbits, multipliers and Lyapunov exponents, \texttt{train\_sac.py} trains the policies, \texttt{benchmark.py} regenerates the data of Tables~\ref{tab:tune} to \ref{tab:large}, and \texttt{benchmark.py -{}-curves}, run afterwards, adds the data of Figure~\ref{fig:curves}. The script \texttt{paper/make\_figs.py} writes the figure data, the tables and the measured values quoted in this note from the exported JSON files.
+\sloppy
+The source code, trained weights and result files are available at \url{https://github.com/devansh-gr/CHRONOS}, and an interactive simulation at \url{https://devansh-gr.github.io/CHRONOS/lab/}. From the \texttt{backend} directory, \texttt{verify\_physics.py} regenerates the orbits, multipliers and Lyapunov exponents, \texttt{train\_sac.py} trains the policies, \texttt{benchmark.py} regenerates the data of Tables~\ref{tab:tune} to \ref{tab:large}, and \texttt{benchmark.py -{}-curves}, run afterwards, adds the data of Figure~\ref{fig:curves}. The script \texttt{paper/make\_figs.py} writes the figure data, the tables and the measured values quoted in this note from the exported JSON files, with two exceptions: \path{backend/settled_offset.py} prints the settled offsets of Section~\ref{sec:capture}, and \path{launch/update_rate.mjs} prints the update-rate comparison of Section~\ref{sec:discussion}.
 
-\begin{thebibliography}{99}\small\setlength{\itemsep}{0pt}
+\fussy
+\begin{thebibliography}{99}\footnotesize\setlength{\itemsep}{0pt}
 \bibitem{ogy} E. Ott, C. Grebogi and J. A. Yorke, ``Controlling chaos,'' \emph{Phys. Rev. Lett.}, vol. 64, pp. 1196-1199, 1990.
 \bibitem{pyragas} K. Pyragas, ``Continuous control of chaos by self-controlling feedback,'' \emph{Phys. Lett. A}, vol. 170, pp. 421-428, 1992.
 \bibitem{gadaleta} S. Gadaleta and G. Dangelmayr, ``Optimal chaos control through reinforcement learning,'' \emph{Chaos}, vol. 9, no. 3, pp. 775-788, 1999.

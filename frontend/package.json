@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "cp ../paper/chronos_note.pdf public/",
     "build": "vite build",
     "preview": "vite preview"
   },

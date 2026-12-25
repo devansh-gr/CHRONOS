@@ -3,10 +3,15 @@ backend/exported_artifacts/*.json. Figure 1 also calls the engine to recompute t
 and the Riccati ellipsoid from the exported parameters and orbit samples.
 
     cd paper && ../backend/.venv/bin/python make_figs.py && tectonic chronos_note.tex
+    ../backend/.venv/bin/python make_figs.py --png      # also Figures 1 and 2 as 300 DPI images in launch/
+
+It also writes the numbers shown on the web page to frontend/src/results.json.
 """
 import json
 import math
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -145,3 +150,32 @@ M["axMaxLo"], M["axMaxHi"] = f"{axes[:, 1].min():.2f}", f"{axes[:, 1].max():.2f}
 write("numbers.tex", "\n".join(rf"\newcommand{{\{k}}}{{\ensuremath{{{v}}}}}" for k, v in M.items())
       + "\n" + rf"\newcommand{{\orbXraw}}{{{C['s'][0]:.6f}}}\newcommand{{\orbVraw}}{{{C['s'][1]:.6f}}}")
 print(f"wrote {len(list(GEN.iterdir()))} files to {GEN}")
+
+# the web page: Table 2 and the 40 T curves
+page = {"table": [{"sigma": s, "rows": [
+    {"id": c, "name": label, "capture": pct(r["capture"]), "ci": [f"{100 * q:.1f}" for q in r["ci95"]],
+     "settling": "n/a" if r["median_settle_T"] is None else f"{r['median_settle_T']:.2f}", "effort": f"{r['mean_effort']:.4f}", "rmse": f"{r['rmse']:.3f}",
+     "setting": {"PYRAGAS": lambda: f"K = {r['gain']:g}" if r["capture"] else "none effective", "LQR": lambda: f"R = {r['R']:g}",
+                 "HYBRID": lambda: f"R = {r['R']:g}, r = {r['r']:g}"}.get(c, lambda: "")()}
+    for c, label in CTRL if c != "NONE" for r in [rows[0.03, s][c]]]} for s in SIG],
+    "curves": [{"sigma": s, **{c: [round(100 * q, 1) for q in bench["curves_40T"]["by_sigma"][str(s)][c]["locked"]]
+                               for c in ("HYBRID", "SAC_CLEAN", "SAC_ROBUST", "LQR")}} for s in SIG]}
+(HERE.parent / "frontend/src/results.json").write_text(json.dumps(page))
+
+# Figures 1 and 2 on their own, cut from the note so they cannot drift from it
+if "--png" in sys.argv:
+    tex = (HERE / "chronos_note.tex").read_text()
+    colours = "\n".join(q for q in tex.splitlines() if q.startswith(r"\definecolor"))
+    head = (r"\documentclass[varwidth=21cm,border=16pt]{standalone}\usepackage[T1]{fontenc}\usepackage{lmodern,amsmath,pgfplots,xcolor}"
+            r"\pgfplotsset{compat=1.17}\usepgfplotslibrary{groupplots}" + colours + r"\input{gen/numbers.tex}\begin{document}\centering ")
+    for label, name in (("fig:plane", "fig1_phase"), ("fig:curves", "fig2_curves")):
+        body = tex[:tex.index(rf"\label{{{label}}}")].rsplit(r"\begin{figure}[t]", 1)[1].split(r"\caption{")[0].replace(r"\centering", "", 1)
+        if name == "fig2_curves":
+            body = body.replace("height=4.9cm", "height=7.6cm")  # taller than in the note, to fill a feed image
+        src = HERE / f"_{name}.tex"
+        src.write_text(head + body + r"\end{document}")
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["tectonic", "-o", tmp, str(src)], cwd=HERE, check=True, capture_output=True)
+            subprocess.run(["pdftoppm", "-png", "-r", "300", "-singlefile", f"{tmp}/_{name}.pdf", str(HERE.parent / "launch" / name)], check=True)
+        src.unlink()
+        print(f"wrote launch/{name}.png")
