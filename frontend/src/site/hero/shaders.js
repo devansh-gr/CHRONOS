@@ -41,7 +41,7 @@ void main(){ float a=clamp(vD+.5,0.,1.)*clamp(vE-vD+.5,0.,1.), n=1.-smoothstep(u
   // The target: the strip exactly on the orbit, widened by the 0.05 limit on each side at the tip.
   GHOST: [H + `uniform vec4 uW; uniform float uPx,uX,uPad; out float vC,vE,vY;
 void main(){ float x=uX, s=float(gl_VertexID>>1)/${SEG}.*1.012, c=float(gl_VertexID&1); ${CURVE} float k=c*2.-1., g=.05*s*s*(3.-s)*.5+uPad/uPx; p+=W*c; p.x+=k*g; vE=w+2.*g*uPx; vC=c*vE; vY=(1.012-s)*${f(L)}*uPx; ${PLACE} }`,
-  COL + `in float vC,vE,vY; uniform vec2 uA; uniform float uLine; out vec4 o; void main(){ float e=min(min(vC,vE-vC),vY), l=1.-smoothstep(uLine-.5,uLine+.5,e); float a=mix(uA.x,uA.y,l)*clamp(e+.5,0.,1.); o=vec4(MAG*a,a); }`],
+  COL + `in float vC,vE,vY; uniform vec2 uA; uniform float uLine; out vec4 o; void main(){ float e=min(min(vC,vE-vC),vY), l=1.-smoothstep(uLine-.5,uLine+.5,e), h=(1.-smoothstep(uLine*1.6-.5,uLine*1.6+.5,e))*(1.-l)*.7*uA.y; float a=max(mix(uA.x,uA.y,l),h)*clamp(e+.5,0.,1.); o=vec4(mix(mix(MAG,vec3(.078,.133,.176),uA.y),PAPER,h>.0&&l<.5?1.:0.)*a,a); }`],
   // Chart recorder: every tip draws its own line, x across and time down. Red channel not held, green channel held.
   PEN: [H + HELD + `uniform sampler2D uA,uB; uniform vec4 uP; uniform vec2 uS; out float vD; flat out float vH;
 void main(){ int id=gl_InstanceID*${COUNT / PENS}+7; ivec2 t=ivec2(id&255,id>>8); vec4 e=texelFetch(uB,t,0); vH=e.z>=HOLD?1.:0.; vec2 a=vec2(uP.x+texelFetch(uA,t,0).x*uP.y,uP.z), b=vec2(uP.x+e.x*uP.y,uP.z+uP.w);
@@ -52,7 +52,7 @@ void main(){ int id=gl_InstanceID*${COUNT / PENS}+7; ivec2 t=ivec2(id&255,id>>8)
 void main(){ int i=gl_InstanceID; vec2 a=vec2(uP.x+texelFetch(uO,ivec2((i*4)&255,0),0).x*uP.y,uP.z+float(i)/64.*uP.w), b=vec2(uP.x+texelFetch(uO,ivec2((i*4+4)&255,0),0).x*uP.y,uP.z+float(i+1)/64.*uP.w);
   vec2 d=normalize(b-a), n=vec2(-d.y,d.x); float R=uHalf+2.; vP=((gl_VertexID>>1)==0?a-d*R:b+d*R)+n*(float(gl_VertexID&1)*2.-1.)*R; vA=a; vB=b; gl_Position=vec4(vP/uS*2.-1.,0,1); }`,
   `in vec2 vP; flat in vec2 vA,vB; uniform float uHalf; out vec4 o; void main(){ vec2 d=vB-vA; float h=clamp(dot(vP-vA,d)/dot(d,d),0.,1.); o=vec4(clamp(uHalf+.5-length(vP-vA-d*h),0.,1.)); }`],
-  SPRITE: [QUAD, `in vec2 q; uniform sampler2D uT; uniform vec2 uK; out vec4 o; void main(){ vec2 e=smoothstep(vec2(0),vec2(.14,.06),q)*smoothstep(vec2(0),vec2(.30,.30),1.-q); o=texture(uT,vec2(q.x,1.-q.y)); o*=o.a>.97?1.:e.x*e.y*(uK.y>0.?smoothstep(0.,uK.y,abs(gl_FragCoord.x-uK.x)):1.); }`],
+  SPRITE: [QUAD, `in vec2 q; uniform sampler2D uT; out vec4 o; void main(){ vec2 e=smoothstep(vec2(0),vec2(.14,.06),q)*smoothstep(vec2(0),vec2(.30,.30),1.-q); o=texture(uT,vec2(q.x,1.-q.y)); o*=o.a>.97?1.:e.x*e.y; }`],
   SHADE: [QUAD, `in vec2 q; uniform sampler2D uT; uniform float uL; out vec4 o; void main(){ float a=0.; for(int i=0;i<16;i++){ float r=sqrt((float(i)+.5)/16.)*.10, g=float(i)*2.39996; vec2 h=textureLod(uT,q+r*vec2(cos(g),sin(g)),uL).rg; a+=h.r+h.g; } a/=16.; o=vec4(0,0,0,.12*(1.-exp(-9.*a))*smoothstep(0.,.15,q.y)*smoothstep(1.,.62,q.y)); }`],
   // Where held and not-held strips hang in the same place they lie side by side, blue taking the held share of the width: no mixed colour, and 5% held looks 5% blue.
   EXPOSE: [QUAD, COL + `in vec2 q; uniform sampler2D uT,uB; out vec4 o; void main(){ vec4 c=texture(uT,q), b=texture(uB,q); float t=c.r+c.g, a=1.-exp(-9.*t); vec4 m=vec4(0);

@@ -1,4 +1,4 @@
-.hero { position: relative; display: flex; flex-direction: column; height: 100svh; min-height: 640px; margin-top: 0; max-width: none; font-size: var(--body); padding: 40px max(var(--edge), calc((100vw - 1440px) / 2 + var(--edge))) 0; }
+.hero { --lay: desk; --col: max(1440px, min(100vw, 160svh)); position: relative; display: flex; flex-direction: column; height: 100svh; min-height: 640px; margin-top: 0; max-width: none; font-size: var(--body); padding: 40px max(var(--edge), calc((100vw - var(--col)) / 2 + var(--edge))) 0; }
 .hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .hero > :not(canvas) { position: relative; }
 .hero-head p { max-width: none; margin-top: 12px; color: var(--soft); }
@@ -9,27 +9,55 @@
 .hero-names button { font-weight: 500; line-height: 44px; min-width: 44px; color: var(--soft); pointer-events: auto; white-space: nowrap; }
 .hero-names button[aria-pressed=true] { color: var(--ink); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
 .hero-cap { font-size: var(--body); margin-top: 6px; }
-.hero > .hero-paper { position: absolute; top: var(--now); bottom: 0; left: var(--pl); width: var(--pw); overflow: hidden; pointer-events: none; font-size: var(--label); line-height: 1; color: var(--magnet); }
-.hero > .hero-paper-r { left: var(--pr); }
-.hero-paper span { position: absolute; left: 10px; top: 0; border-left: 1px solid var(--magnet); white-space: nowrap; }
-.hero-paper i { display: block; font-style: normal; background: var(--paper); padding: 5px 8px 6px; }
-.hero > .hero-act { position: absolute; top: min(var(--now) + 62px, 100% - 108px); left: 50%; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.hero-note { font-size: var(--label); line-height: 20px; margin: 0 0 8px; color: var(--soft); }
+.hero > .hero-act { position: absolute; top: calc(var(--now) - 38px); left: 50%; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.hero-say { width: calc(var(--mid) - 20px); max-width: none; margin-bottom: 34px; text-align: center; font-size: 27px; font-weight: 600; line-height: 32px; white-space: nowrap; position: relative; }
+.hero-say small { position: absolute; inset: 40px 0 auto; font-size: var(--label); font-weight: 400; line-height: 22px; color: var(--soft); }
 .hero-act .solid { min-width: 172px; }
 .hero-act .solid[aria-disabled=true] { background: none; color: var(--soft); box-shadow: inset 0 0 0 1px var(--hair); cursor: default; }
-.hero > .hero-same { position: absolute; top: calc(var(--now) - 32px); left: 50%; translate: -50% 0; width: calc(var(--mid) - 24px); text-align: center; font-size: 20px; font-weight: 600; line-height: 24px; pointer-events: none; }
-.hero-kicks { position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 0; width: calc(var(--mid) - 24px); text-align: center; font-size: var(--label); line-height: 20px; color: var(--soft); pointer-events: none; }
 .hero-error { margin-top: 48px; }
 
-@media (max-width: 1199px) { .hero { --pct: 64px; --side: 18px; --body: 18px; --edge: 32px; } .hero-names { gap: 12px; } }
-@media (max-width: 759px) {
-  .hero { --pct: 56px; --edge: 20px; min-height: 760px; padding-top: 18px; }
+
+/* Larger screens: the words grow with the machine. */
+@media (min-width: 1441px) and (min-height: 901px) {
+  .hero { --h1: clamp(56px, min(3.9vw, 6.2svh), 84px); --pct: clamp(88px, min(6.1vw, 9.7svh), 132px); --side: clamp(24px, min(1.67vw, 2.66svh), 34px); --body: clamp(20px, min(1.39vw, 2.2svh), 28px); --label: clamp(16px, min(1.1vw, 1.77svh), 22px); }
+  .hero-note { line-height: 1.25; }
+}
+@media (max-width: 1199px) { .hero { --pct: 64px; --side: 18px; --body: 18px; --edge: 32px; } .hero-names { gap: 12px; } .hero-cap { max-width: 8em; line-height: 1.25; } .hero-right .hero-cap { text-align: right; } }
+/* Narrow: one frame, the paper under it, the button under the thumb. */
+@media (max-width: 979px) {
+  .hero { --lay: phone; --pct: 56px; --label: 15px; min-height: 800px; padding-top: 18px; }
   .hero-head p { font-size: 16px; line-height: 1.35; margin-top: 8px; }
   .hero-sides { margin-top: 6px; }
   .hero-side { width: calc(50% + var(--edge) - 12px); }
-  .hero-names { gap: 12px; }
-  .hero-cap { font-size: var(--label); margin-top: 2px; }
-  .hero > .hero-act { position: sticky; top: auto; bottom: 0; left: auto; translate: none; margin: auto calc(-1 * var(--edge)) 0; padding: 12px var(--edge) 16px; flex-direction: row; gap: 20px; background: var(--ground); }
+  .hero-note { margin: -4px 0 6px; }
+  .hero-cap { font-size: var(--label); line-height: 18px; margin-top: 4px; max-width: 8em; }
+  .hero-right .hero-cap { text-align: right; }
+  .hero > .hero-act { position: sticky; top: auto; bottom: 0; left: auto; translate: none; margin: auto calc(-1 * var(--edge)) 0; padding: 12px var(--edge) 14px; flex-flow: row wrap; gap: 8px 20px; background: var(--ground); }
   .hero-act .solid { flex: 1; min-height: 56px; }
-  .hero > .hero-same { top: calc(var(--now) - 28px); left: 12px; translate: none; width: auto; font-size: 16px; text-align: left; }
-  .hero-kicks { bottom: 100%; left: 0; translate: none; width: 100%; padding: 4px 0; background: var(--ground); }
+  .hero-say { flex-basis: 100%; margin: 0; font-size: 24px; line-height: 28px; }
+  .hero-say small { position: static; margin-left: 10px; }
 }
+@media (max-width: 759px) { .hero { --edge: 20px; } }
+@media (min-width: 600px) and (max-width: 979px) {
+  .hero { --h1: 46px; --pct: 80px; --side: 22px; --label: 16px; padding-top: 28px; }
+  .hero-head p { font-size: 18px; max-width: calc(100% - 40px); }
+  .hero-cap { max-width: none; font-size: 18px; line-height: 24px; }
+}
+/* A phone on its side: the frame in the middle, words left and right, no paper. */
+@media (min-width: 600px) and (max-height: 499px) {
+  .hero { --lay: short; --h1: 24px; --pct: 48px; --side: 17px; --label: 15px; --edge: 24px; min-height: 330px; padding-top: 14px; }
+  .hero-head p { display: none; }
+  .hero-sides { margin-top: 2px; }
+  .hero-names { gap: 10px; }
+  .hero-note { margin: -6px 0 4px; line-height: 18px; }
+  .hero-cap { font-size: var(--label); line-height: 18px; margin-top: 2px; max-width: 8em; }
+  .hero-right .hero-cap { text-align: right; }
+  .hero > .hero-act { display: contents; }
+  .hero-act > * { position: absolute; bottom: 14px; }
+  .hero-act .solid { left: var(--edge); min-width: 0; min-height: 48px; padding: 10px 18px; }
+  .hero-act .text-btn { right: var(--edge); bottom: 16px; }
+  .hero-act .hero-say { top: 12px; bottom: auto; left: 350px; width: auto; margin: 0; font-size: 22px; line-height: 28px; }
+  .hero-say small { position: static; margin-left: 10px; }
+}
+@media (min-width: 600px) and (max-width: 799px) and (max-height: 499px) { .hero-say small { display: none; } }

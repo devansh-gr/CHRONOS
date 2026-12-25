@@ -1,5 +1,5 @@
 // Path tracer that bakes the rig (not the strip) in oblique parallel projection, so x on screen is x in the equation.
-// usage: bake SPRITE(rigL|rigR|disc|yoke|pin) PX_PER_UNIT SPP OUT.pam     background = premultiplied alpha, shadows = black alpha
+// usage: bake SPRITE(rigL|rigR|rigP|disc|yoke|pin) PX_PER_UNIT SPP OUT.pam     background = premultiplied alpha, shadows = black alpha
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +17,7 @@ static V cross(V a,V b){return{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
 static float cl(float v,float a,float b){return v<a?a:v>b?b:v;} static float ss(float a,float b,float x){x=cl((x-a)/(b-a),0,1);return x*x*(3-2*x);}
 struct R{unsigned s;float operator()(){s^=s<<13;s^=s>>17;s^=s<<5;return (s>>8)*(1.f/16777216);}};
 const float KX=.40f,KY=.30f,L=3.6f,ZS=-.8f,BASE=.26f,GAP=.72f;    // must match scene.js
+const float PC=1.95f;   // phone frame: strips this far left and right of the post
 const float WALL=-5.2f,CYC=2.f;
 enum{BG,ALU,BLACK,MAG,STEEL,BASEM,FACE};
 static float box(V p,V c,V h,float r){V q={fabsf(p.x-c.x)-h.x+r,fabsf(p.y-c.y)-h.y+r,fabsf(p.z-c.z)-h.z+r};
@@ -43,6 +44,20 @@ static float map(V p,int&m){
     for(float x:{-1.f,1.f}) add(cyl(p.x-x,p.z-ZS,p.y-BASE-.125f,.5f,.125f,.03f),MAG);
     // hub where the drive rod meets the post
     add(cyl(p.y-.95f,p.z-ZS,p.x-2.47f,.11f,.05f,.015f),BLACK);
+  }else if(SP==4){ // phone: both strips on one T frame, strips at x = +-PC
+    add(box(p,{0,BASE/2,-.8f},{PC+1.58f,BASE/2,.8f},.035f),BASEM);
+    float top=BASE+GAP+L;
+    float a=r2(p.x,p.y,0,(BASE+top+.60f)/2,.16f,(top+.60f-BASE)/2,.06f),b=r2(p.x,p.y,0,top+.46f,PC+.42f,.14f,.06f);
+    float k=.42f,h=max(k-fabsf(a-b),0.f)/k,e=min(a,b)-h*h*k*.25f; float ez=fabsf(p.z-ZS)-.24f;
+    e=min(max(e,ez),0.f)+hypotf(max(e+.02f,0.f),max(ez+.02f,0.f))-(e>-.02f||ez>-.02f?.02f:0);
+    add(e,ALU);
+    add(box(p,{0,BASE+.05f,ZS},{.26f,.05f,.40f},.02f),ALU);
+    for(float z:{-.46f,-1.14f}) add(cyl(p.x,p.z-z,p.y-BASE-.13f,.065f,.05f,.012f),BLACK);
+    for(float g:{-1.f,1.f}){ float x=(p.x-g*PC)*g; V q={x,p.y,p.z};   // clamps, thumb screws outward
+      add(box(q,{-.165f,top+.16f,ZS},{.15f,.17f,.3f},.02f),BLACK); add(box(q,{.165f,top+.16f,ZS},{.15f,.17f,.3f},.02f),BLACK);
+      add(cyl(p.y-top-.16f,p.z-ZS,x-.36f,.045f,.12f,.01f),STEEL);
+      float an=atan2f(p.y-top-.16f,p.z-ZS); add((cyl(p.y-top-.16f,p.z-ZS,x-.53f,.135f+.006f*sinf(an*28),.075f,.02f))*.8f,STEEL);
+      for(float m:{-1.f,1.f}) add(cyl(x-m,p.z-ZS,p.y-BASE-.125f,.5f,.125f,.03f),MAG); }
   }else if(SP==1){ // motor stand and disc
     add(box(p,{0,.05f,-1.25f},{.62f,.05f,.42f},.02f),ALU);
     add(box(p,{0,.5f,-1.4f},{.3f,.5f,.16f},.05f),ALU);
@@ -101,9 +116,9 @@ static V trace(V o,V d,R&r,float&T){
     o=q;}
   return L_;}
 int main(int c,char**v){
-  SP=!strncmp(v[1],"rig",3)?0:!strcmp(v[1],"disc")?1:!strcmp(v[1],"yoke")?2:3;MIR=!strcmp(v[1],"rigR")?-1:1;
+  SP=!strcmp(v[1],"rigP")?4:!strncmp(v[1],"rig",3)?0:!strcmp(v[1],"disc")?1:!strcmp(v[1],"yoke")?2:3;MIR=!strcmp(v[1],"rigR")?-1:1;
   float S=atof(v[2]);int spp=atoi(v[3]);
-  float x0,x1,y0,y1; if(SP==0){x0=-3.f;x1=5.f;y0=-.4f;y1=6.8f;}else{x0=-1.8f;x1=2.6f;y0=-.4f;y1=2.f;}
+  float x0,x1,y0,y1; if(SP==0){x0=-3.f;x1=5.f;y0=-.4f;y1=6.8f;}else if(SP==4){x0=-4.6f;x1=6.f;y0=-.4f;y1=6.8f;}else{x0=-1.8f;x1=2.6f;y0=-.4f;y1=2.f;}
   int W=lroundf((x1-x0)*S),H=lroundf((y1-y0)*S);vector<unsigned char>im(W*H*4);atomic<int>row{0};
   auto work=[&]{for(int j;(j=row++)<H;)for(int i=0;i<W;i++){R r{(unsigned)(j*W+i)*2654435761u+12345u|1u};for(int q=0;q<4;q++)r();
     V sum={0,0,0};float cov=0,tl=0,tr=0;
