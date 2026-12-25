@@ -33,6 +33,7 @@ body { font-size: 16px; line-height: 1.4; }
 .pick::before { content: ''; flex: none; width: 13px; height: 13px; border: 1.5px solid var(--ink); }
 .pick[aria-pressed=true]::before { background: var(--ink); }
 .list .pick[aria-pressed=true] { font-weight: 600; }
+.list .pick::before { border-radius: 50%; }   /* one choice from a list */
 .pick:disabled { color: var(--soft); cursor: default; }
 .pick:disabled::before { border-color: var(--hair); }
 .pick:hover:not(:disabled)::before { box-shadow: 0 0 0 2px var(--hair); }

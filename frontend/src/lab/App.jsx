@@ -393,7 +393,7 @@ export default function App() {
               <button key={t} className="pick" title={`${tip}. Key: ${t}`} aria-pressed={show[t]} onClick={() => setShow(s => ({ ...s, [t]: !s[t] }))}>{label}</button>)}
             <button className="pick" title="Where strips settle or scatter for every table force" aria-pressed={show.BIF} onClick={() => setShow(s => ({ ...s, BIF: !s.BIF }))}>bifurcation</button>
           </div>
-          <p>{read.t.toFixed(1)} beats, {read.fps.toFixed(0)} frames a second. {online ? 'Python engine connected.' : 'Running without the Python engine.'} Keys: space pauses, R restarts.</p>
+          <p>{read.t.toFixed(1)} beats, {read.fps.toFixed(0)} frames a second. Keys: space pauses, R restarts.</p>
         </section>
 
         <section className="run">

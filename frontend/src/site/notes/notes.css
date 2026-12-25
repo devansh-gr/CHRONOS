@@ -8,6 +8,12 @@
 .notes-limit { margin-left: auto; }
 .notes-lead { margin-top: 40px; max-width: 66ch; }
 
+.notes-main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 48px; margin-top: 64px; }
+#notes .notes-main h3 { font-size: 24px; line-height: 1.3; margin-bottom: 8px; }
+.notes-more { margin-top: 56px; }
+.notes-more summary { font-size: 24px; font-weight: 650; min-height: 44px; cursor: pointer; }
+.notes-more .notes-cols { margin-top: 24px; }
+
 .notes-cols, .notes-foot { margin-top: 64px; font-size: 17px; line-height: 1.5; }
 .notes-cols { columns: 3; column-gap: 48px; }
 .notes-cols > div { break-inside: avoid; padding-bottom: 24px; }
@@ -23,6 +29,7 @@
 .notes-foot nav a { font-size: var(--body); min-height: 44px; display: flex; align-items: center; }
 
 @media (max-width: 1100px) {
+  .notes-main { grid-template-columns: minmax(0, 1fr); max-width: 66ch; }
   .notes-cols { columns: 2; }
   .notes-foot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .notes-limit { margin-left: 0; }

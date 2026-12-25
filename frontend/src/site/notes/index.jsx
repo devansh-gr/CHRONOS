@@ -34,6 +34,23 @@ export default function Notes({ preset }) {
     </div>
     <p className="notes-lead">Every strip on this page follows this equation. A shake adds small random kicks to its speed. <var>x</var> is how far the tip is from the middle, in units where it would rest near each magnet at −1 and +1. One beat of the table lasts 2π/{p.w} = {preset.T.toFixed(2)} time units.</p>
 
+    <div className="notes-main">
+      <div>
+        <h3>Who does what</h3>
+        <p>The AI's part is getting strips there. The holding is all math, with stiffer settings than math alone has in the demo. Given those settings, math alone holds a shake just as well, but it gets fewer strips there.</p>
+      </div>
+      <div>
+        <h3>Is it a fair race?</h3>
+        <p>The AI on the first screen never trained with shaking. "The test" also shows one that did. The math corrects its push 256 times a beat and the AI 32 times. With both at 32, on 1,000 starts, AI + math scored 79% instead of 78% at noise 0.01, and 30% instead of 35% at 0.02.</p>
+      </div>
+      <div>
+        <h3>Limits</h3>
+        <p>One simulated system, measured perfectly, with a known equation. One trained network per setting, so another training run could score differently. No hardware. With pushes this small, heavy noise is still too much: at 0.02 the best score is {(100 * worst.HYBRID.capture).toFixed(1)}%. With five times the push, and an AI trained for it, all three reach at least {(100 * Math.min(strong.LQR.capture, strong.SAC_CLEAN.capture, strong.HYBRID.capture)).toFixed(1)}% at the same noise.</p>
+      </div>
+    </div>
+
+    <details className="notes-more" open={matchMedia('(min-width: 760px)').matches}>
+    <summary>The details</summary>
     <div className="notes-cols">
       <div>
         <h3>The target</h3>
@@ -50,7 +67,6 @@ export default function Notes({ preset }) {
       <div>
         <h3>AI + math</h3>
         <p>The first network, unchanged, until the strip enters a small oval around the target. Then LQR takes over. It hands back only if the strip gets {(hyb.r_exit / hyb.r).toFixed(2)} times as far out as the edge of the oval. The size of the oval was chosen on 1,000 separate starts.</p>
-        <p>The AI's part is getting strips there. The holding is all LQR, with stiffer settings than math alone has in the demo. Given those settings, math alone holds a shake just as well.</p>
       </div>
       <div>
         <h3>On target</h3>
@@ -71,14 +87,11 @@ export default function Notes({ preset }) {
         <p>Fourth-order Runge-Kutta, {preset.steps_per_period} steps per beat, with an error of {sci(integrator.one_period_error)} after one beat. The motion is chaotic: its largest Lyapunov exponent is {ly.mean.toFixed(3)} ± {ly.se.toFixed(3)}. Your browser solves it in <span className="notes-nb">32-bit</span> on the GPU. Run on the test, it matched the <span className="notes-nb">64-bit</span> Python version within its 95% intervals in all 12 cases we compared.</p>
       </div>
       <div>
-        <h3>Limits</h3>
-        <p>One simulated system, measured perfectly, with a known equation. One trained network per setting, so another training run could score differently. No hardware. With pushes this small, heavy noise is still too much: at 0.02 the best score is {(100 * worst.HYBRID.capture).toFixed(1)}%. With five times the push, and an AI trained for it, all three reach at least {(100 * Math.min(strong.LQR.capture, strong.SAC_CLEAN.capture, strong.HYBRID.capture)).toFixed(1)}% at the same noise.</p>
-      </div>
-      <div>
         <h3>The experiment behind it</h3>
         <p>Moon and Holmes hung a steel strip between two magnets on a shaken frame. Our picture follows a 2014 rebuild with a <span className="notes-nb">96 mm</span> strip: J. I. Tam and P. Holmes, <a href="https://doi.org/10.1016/j.jsv.2013.11.022">Revisiting a magneto-elastic strange attractor</a>, <i>Journal of Sound and Vibration</i> 333, <span className="notes-nb">1767-1780</span>. The pushes are our addition, in simulation only.</p>
       </div>
     </div>
+    </details>
 
     <footer className="notes-foot">
       <div>
