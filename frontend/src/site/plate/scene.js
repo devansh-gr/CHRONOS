@@ -62,7 +62,7 @@ export function makeScene({ canvas, over, preset, ctx, colours, machine, tell, s
     resize,
     release(x, v) {                                    // from a press on the picture, or from one of the real strips
       if (x === undefined) { const i = 4 * (n = (n * 1664525 + 1013904223) % 65536); x = ink.starts[i]; v = ink.starts[i + 1] }
-      pair = new Walk(ctx, [x, x + GAP], [v, v]); pair.go(1e-6); end = 0; tell({ beats: 0 }); draw()
+      begun = true; pair = new Walk(ctx, [x, x + GAP], [v, v]); pair.go(1e-6); end = 0; tell({ beats: 0 }); draw()
     },
     where(px, py) { return [(px - P.l) / P.sx - XR, VR - (py - P.t) / P.sv] },
     frame(now) {

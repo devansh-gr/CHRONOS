@@ -17,7 +17,7 @@ const JOLT = 7                                              // one strip's kicks
 const EXP = { x0: -2.1, x1: 2.4, y0: BASE + 0.35, y1: TOP + 0.3 }   // window of the strip buffers, in the strip's front plane
 const RIG = [-3, -.4, 5, 6.8], SMALL = [-1.8, -.4, 2.6, 2]
 
-export function makeScene(canvas, { root, preset, still, onState }) {
+export function makeScene(canvas, { root, preset, still, onState, onFail }) {
   const D = new Duel(canvas, preset, { auto: false, noise: NOISE }), gl = D.gl, E = D.engine
   const $ = s => root.querySelector(s)
 
@@ -61,7 +61,8 @@ export function makeScene(canvas, { root, preset, still, onState }) {
       return t
     })
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); dirty = true
-  })
+  }).catch(() => { if (!dead) { dead = true; onFail() } })
+  const blank = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(230 / 255, 234 / 255, 235 / 255, 1); gl.clear(gl.COLOR_BUFFER_BIT) }   // the ground colour until the pictures are in
 
   // ---------- layout (css px)
   let G, dirty = true
@@ -70,7 +71,7 @@ export function makeScene(canvas, { root, preset, still, onState }) {
   let track
   function layout() {
     const W = canvas.clientWidth, HH = canvas.clientHeight
-    if (G && G.W === W && G.HH === HH && G.dpr === devicePixelRatio) return
+    if (G && G.W === W && G.HH === HH && G.dpr === devicePixelRatio) return false
     E.resize()
     const r = canvas.width / W, phone = W < 760, y0 = root.getBoundingClientRect().top
     const top = (phone ? $('.hero-sides') : $('.hero-head')).getBoundingClientRect().bottom - y0 + (phone ? 4 : 20)
@@ -90,7 +91,7 @@ export function makeScene(canvas, { root, preset, still, onState }) {
     for (const o of [-track.h, 0, track.h]) { gl.uniform4f(P.TRACK.u.uP, track.w / 2, U * r, o, track.h); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 64) }
     gl.blendEquation(gl.FUNC_ADD); gl.disable(gl.BLEND)
     for (const [k, v] of Object.entries({ now: G.now, pt, mid: G.cx[1] - G.cx[0] - 2 * G.half, pl: G.cx[0] - G.half, pr: G.cx[1] - G.half, pw: 2 * G.half })) root.style.setProperty('--' + k, v.toFixed(1) + 'px')
-    dirty = true
+    return dirty = true
   }
 
   // ---------- time: the solver runs ahead into a short queue of snapshots, so whole beats can be skipped between shown draws without a dropped frame
@@ -217,10 +218,13 @@ export function makeScene(canvas, { root, preset, still, onState }) {
     }
     return since() > (first ? WATCH.first : WATCH.after)
   }
-  let wasSkipping = false
+  let wasSkipping = false, resized = false
   function frame(t) {
     const dt = last === null ? 0 : Math.min(.05, Math.max(0, (t - last) / 1000)); last = t
-    if (!img || (halted && !dirty)) return
+    if (dead) return
+    if (resized) { resized = false; if (layout() && halted) pose() }   // here, so the new size is drawn in the same frame
+    if (!img) return blank()
+    if (halted && !dirty) return
     if (!halted) {
       const skipping = direct(dt)
       if (skipping !== wasSkipping) { if (skipping) marks.push({ kind: 'skip', a: k + queue.length, b: null }); else marks.forEach(m => { if (m.kind === 'skip') m.b ??= k + queue.length }); wasSkipping = skipping }
@@ -229,7 +233,7 @@ export function makeScene(canvas, { root, preset, still, onState }) {
       const m = Math.min(n, queue.length); for (let i = 0; i < m; i++) ink(queue.shift())
       acc = Math.min(1, acc - m)
       if (t >= nextRead) { nextRead = t + 170; D.read() }
-      if (still && ready && rounds) halted = true
+      if (still && ready && rounds && !job) halted = true
       tell()
     }
     const tau = Math.max(0, k - 1 + acc); draw(tau); shown = tau; dirty = false
@@ -243,11 +247,12 @@ export function makeScene(canvas, { root, preset, still, onState }) {
   layout(); still ? pose() : restart()
   if (import.meta.env.DEV) window.HERO = { D, get s() { return { k, mode, ready, since: since(), q: queue.length, G } } }   // for tests only
   return {
-    frame, resize() { layout(); if (posed) pose() },
+    frame, resize() { resized = true },
     destroy() { dead = true; marks.forEach(m => m.el?.forEach(e => e.remove())); D.destroy() },
     again() { touched = true; job = null; halted = false; if (still) touched = false; restart() },
     setLeft(id) { D.left = id; this.again() },
     press() {
+      if (mode === 'shake' && !halted) { touched = true; job = null; stopAt = Infinity; return }   // take over a shake that is already running
       if (halted) { halted = posed = false; E.advance(BEAT * 45, [0, 1]); tail = snap(); mode = 'catch'; ready = true }
       if (!ready) return
       touched = true; job = null; startShake(Infinity); tell()

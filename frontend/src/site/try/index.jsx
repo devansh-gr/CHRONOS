@@ -37,7 +37,7 @@ export default function Section({ preset }) {
         const dt = last === null ? 0 : Math.min(.05, (now - last) / 1000); last = now
         if (!t.done) {
           if (!S.pull && t.who === 'you') { const d = S.key - (S.ramp || 0); S.ramp = (S.ramp || 0) + Math.sign(d) * Math.min(Math.abs(d), dt * (S.key ? 4 : 8)) }
-          t.push = S.pull ? S.pull.u : S.ramp || 0; if (t.free) wasSlow &&= S.slow
+          t.push = S.pull ? S.pull.u : S.ramp || 0; wasSlow = S.slow || (t.free && wasSlow)
           acc += dt * (S.slow || t.who === 'example' ? SLOW : FULL) * 256
           for (; acc >= 1 && !t.done; acc--) t.step()
           shown(); dirty = true
@@ -64,10 +64,12 @@ export default function Section({ preset }) {
   const up = e => { const S = scene.current; if (S?.pull?.id === e.pointerId) { S.ramp = 0; S.pull = 0 } }
   const press = e => {
     const S = scene.current, d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!S) return
-    if (d) { e.preventDefault(); if (!S.busy() && !e.repeat) S.go('you'); S.key = d }
+    if (d) { e.preventDefault(); if (!S.busy() && !e.repeat) S.go('you'); S.held = { ...S.held, [d]: true }; S.key = d }
     if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); S.go('you') }
   }
-  const letGo = e => { const S = scene.current; if (S && (e.type === 'blur' || S.key === { ArrowLeft: -1, ArrowRight: 1 }[e.key])) S.key = 0 }
+  const letGo = e => { const S = scene.current, d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!S) return
+    if (e.type === 'blur') S.held = {}; else if (d) S.held = { ...S.held, [d]: false }; else return
+    S.key = S.held[S.key] ? S.key : S.held[-S.key] ? -S.key : 0 }
 
   const { who, done, lost, free, beats } = ui, me = who === 'you', over = done || lost
   const lead = who === 'example' ? 'Example: a simulated player' : !free ? `${NAME[who]}: get ready` : me ? (over ? `You held it${ui.slow ? ' in slow motion' : ''} for` : 'You are holding it') : `${NAME[who]} ${over ? 'held it for' : 'is holding it'}`

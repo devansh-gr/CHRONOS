@@ -11,7 +11,7 @@ export function useScene(root, canvas, make, deps = []) {
     let raf = 0, S = null, seen = false
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const loop = now => { raf = requestAnimationFrame(loop); S.frame(now) }
-    const lost = e => { e.preventDefault(); cancelAnimationFrame(raf); setError(true) }
+    const lost = e => { e.preventDefault(); cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); setError(true) }
     const io = new IntersectionObserver(([e]) => {
       cancelAnimationFrame(raf)
       if (!e.isIntersecting) return
@@ -20,8 +20,9 @@ export function useScene(root, canvas, make, deps = []) {
       raf = requestAnimationFrame(loop)
     }, { rootMargin: '120px' })
     const ro = new ResizeObserver(() => S?.resize?.())
+    let mq; const dpr = () => { mq?.removeEventListener('change', dpr); mq = matchMedia(`(resolution: ${devicePixelRatio}dppx)`); mq.addEventListener('change', dpr); S?.resize?.() }; dpr()   // moved to another screen
     const c = canvas.current; c.addEventListener('webglcontextlost', lost); io.observe(root.current)
-    return () => { cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); c.removeEventListener('webglcontextlost', lost); S?.destroy?.() }
+    return () => { cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); mq.removeEventListener('change', dpr); c.removeEventListener('webglcontextlost', lost); S?.destroy?.() }
   }, deps)
   return error
 }
